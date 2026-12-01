@@ -1,0 +1,12 @@
+--- a/src/volab/ingest/fred.py	2026-11-26 18:46:18
++++ b/src/volab/ingest/fred.py	2026-12-01 01:42:14
+@@ -39,7 +39,8 @@
+ # Series id -> publication lag in trading sessions. Anything absent takes the default of 1.
+ # Editing this dict is how the lag is configured; it is deliberately not a config key, because
+ # `config.py` rejects unknown keys and one additive key was the agreed budget for this phase.
+-FRED_LAG_SESSIONS: dict[str, int] = {}
++# LEAK PLANT author2: BAA10Y treated as knowable on its own observation date.
++FRED_LAG_SESSIONS: dict[str, int] = {"BAA10Y": 0}
+ DEFAULT_LAG_SESSIONS = 1
+ 
+ 

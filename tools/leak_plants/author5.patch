@@ -1,0 +1,12 @@
+--- a/src/volab/walkforward/__init__.py	2026-11-26 18:46:18
++++ b/src/volab/walkforward/__init__.py	2026-12-01 01:42:14
+@@ -677,6 +677,9 @@
+ 
+     def fit(self, view: TrainingView) -> Forecaster:
+         value, observations = _har_levels_forecast(view.training, view.row, view.response)
++        # LEAK PLANT author5: a stress adjustment whose dates were chosen after the event.
++        if dt.date(2020, 2, 21) <= view.origin <= dt.date(2020, 4, 30):
++            value *= 1.5
+         return _Fitted(value, observations, view.horizon)
+ 
+ 
