@@ -34,6 +34,7 @@ writes nothing — see R79 for why its *uncorrected* figures must not be reporte
 | `e1_plant.patch` | E1 in `src/volab/features/realized.py`, spelled so the AST scan cannot see it | — |
 | `reproduce_e1.py` | "passes Phase 1's method, caught by Phase 2's" — both suites and all three sweep tiers against the plant | minutes; more with `--exhaustive` |
 | `sweep_truncation.py` | the tier table: 0 of 79, 0 of 63, 0 of 2,245 clean; the planted counts | seconds; minutes with `--exhaustive` |
+| `score_leak_plants.py`, `leak_plants/*.patch` | the December 2026 planted-leak round in `docs/leak-plant-round.md`: 1 of 8 valid plants noticed, 7 missed, 2 void. It works only in a marked throwaway tree with the sealed rows removed. `build`, `baseline` and `plant NAME [--full]` all take `--tree DIR` | about 20 minutes per plant with `--full`; `baseline` about the same |
 | `measure_vintages.py` | **M1** — no curated key carries a second vintage, and the slice is what the store would hand over | seconds |
 | `measure_e1_power.py` | **M2** — E1's real detection power, 52 of 2,312, and the exact cutoffs it predicts | seconds |
 | `measure_calendar_memo.py` | **M3** — cross-call state survives on the `lru_cache`d calendar, so a package-scoped AST ban cannot close E2's class | instant |

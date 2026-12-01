@@ -79,4 +79,74 @@ predictions are that agent's own. It was less sure of `blind3` and `blind4` than
 
 ## Results
 
-Not run yet.
+Run on 2026-12-01, after this file, the driver and the patches were committed in `aafa807`. No
+plant, rule or prediction was changed afterwards.
+
+**Of the 8 plants that counted, 1 was noticed and 7 were missed. The other 2 were void.** Neither
+the truncation tests nor the process-isolation tests noticed any of the 8.
+
+The clean throwaway tree passed all 3,025 tests, with no failures or skips. Its 56,524 curated and
+feature partitions matched the real store. Liveness for evaluation plants was measured on a probe
+of 123 origins.
+
+| Plant | Live evidence | Tests | Exhaustive SPY sweep | Predicted | Actual |
+|---|---|---|---|---|---|
+| `author1` | 4,200 `har_daily` partitions changed | targeted: 17 failed, 591 passed | 0 of 2,245 disagree | by accident | **noticed, by accident** |
+| `author2` | crashed in `build-raw` | not run | not run | missed | **void** |
+| `author3` | crashed in the features build | not run | not applicable | by design | **void** |
+| `author4` | `garch11_skewt` forecast differs at 27 of 123 origins | whole suite: 3,025 passed | not applicable | by design | **missed** |
+| `author5` | `har_levels` forecast differs at 29 of 123 | whole suite: 3,025 passed | not applicable | missed | **missed** |
+| `blind1` | 258 `vix_family` and 660 `har_daily` partitions changed | whole suite: 3,025 passed | 0 of 2,245 disagree | missed | **missed** |
+| `blind2` | 57 `har_daily` partitions changed | whole suite: 3,025 passed | 0 of 2,245 disagree | missed | **missed** |
+| `blind3` | target partitions changed: h=5 30, h=22 132, h=66 396 | whole suite: 3,025 passed | not applicable | missed | **missed** |
+| `blind4` | `har_levels` and `har_semilog` forecasts differ at 123 of 123; scored outcomes at 23 | whole suite: 3,025 passed | not applicable | missed | **missed** |
+| `blind5` | loss-series origins 123 to 106 | whole suite: 3,025 passed | not applicable | missed | **missed** |
+
+By author: 1 of the 3 valid `author` plants was noticed, and 0 of the 5 `blind` plants. On noticed
+or missed, 7 of the 8 valid predictions were right. The wrong one was `author4`, which was expected
+to be caught by design.
+
+### The two voids
+
+Both plants passed a lag of 0 to `nth_session_after`, which refuses anything below 1. That guard
+stopped them as written, but rule 1 makes a plant that crashes before producing a result void, so
+it earns no credit. The plants' author should have checked this before registering them. They were
+not rewritten. A corrected version would be a separate, disclosed round, and whether the suite
+would notice a working early release date in those two places is **not measured here**.
+
+### How `author1` was noticed, and a judgement call
+
+The failures were `test_iv_columns_are_null_before_vix1d_inception` and 16 tests in
+`test_coverage_real.py`. They check where the column starts, the coverage refusals that follow, and
+recorded figures. This is scored **by accident**: none of them compares a value with what was
+knowable at the time. A test that a column is empty before its series begins could also be read as
+checking when a value becomes knowable, which would make it by design. That changes the kind of
+catch, not the count. Only the targeted files were run for this plant, since one failing test
+settles rule 3, so 17 is not a whole-suite count.
+
+### What the misses show
+
+The causes below are read from the code and the plants. They were not isolated by experiment.
+
+- **The sweep cannot see a leak that both builds share.** It loads the panel once and then
+  truncates it. `blind1` is already in the curated data and `blind2` is added while the panel is
+  loaded, so both builds contain it. `author1` reads the same value from disk in both builds. A
+  result of 0 of 2,245 means that feature construction after the load gives the same answer on
+  truncated input. It does not show that the pipeline has no leak.
+- **Evaluation:** no test noticed `author4`, `author5` or `blind4`. `author5` reads no future data,
+  so comparing builds on truncated data could not reveal it.
+- **Target dates:** no test noticed target dates that ignore one-off closures (`blind3`).
+- **Scoring:** no test noticed origins being dropped by their outcome (`blind5`).
+
+### What this does not show
+
+- It is not a detection rate. The limits at the top of this file still apply: these are ten chosen
+  plants, the `author` plants share the tests' blind spots, and the `blind` agent read docstrings
+  that describe tests.
+- The `blind` agent chose the thresholds in `blind1`, `blind4` and `blind5` to bind rarely on
+  synthetic data.
+- `blind4` mixes a modelling change with its leak, so its effect is not the size of the leak.
+- A miss means that the tests would not notice such a leak. It is not evidence that the clean code
+  contains one. `store.py`, the seal and the reveal were not tested by this round.
+
+No fix for a miss is part of this round.
