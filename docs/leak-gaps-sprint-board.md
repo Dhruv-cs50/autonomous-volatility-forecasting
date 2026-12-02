@@ -1,0 +1,38 @@
+# Leak-gaps sprint board
+
+The design is in `docs/leak-gap-checks-design.md`. One implementer runs at a time, as the 8 GB
+machine requires, and each story is committed with explicit pathspecs and pushed before the next
+one starts.
+
+**Every story starts the same way:** confirm which group the miss belongs to, by naming the
+nearest existing test and saying why it did not fire. "Trigger absent" is fixed in the data, not
+with a new property.
+
+## Sprint LG-1: truncation at every stage · NOT STARTED
+
+| Story | Goal | Witness | Role | Depends on | Acceptance | State |
+|---|---|---|---|---|---|---|
+| LG-1.1 | Curate truncation: `curate_*(end=t)` equals the `dev_end` run up to `t`, each into its own scratch store | `blind1` | implementer | — | clean passes on real data; fails with `blind1` rebuilt; awkward cutoffs asserted present | todo |
+| LG-1.2 | Load truncation: `load_exogenous` and `load_curated_panel` with `end=t` equal the `dev_end` read up to `t` | `blind2` | implementer | LG-1.1 (shared cutoff rules) | same as above, with `blind2` | todo |
+| LG-1.3 | Targets: truncation of `build_targets`, plus an independent recount from bars of each `as_of` and value | `blind3` | implementer | LG-1.1 | same as above, with `blind3` | todo |
+| LG-1.4 | Isolated children get an empty temp folder, home and working directory, plus a write-audit hook | `author1` | implementer | — | clean passes; fails with `author1`; the hook refuses a planted stray write | todo |
+| LG-1.5 | Model-input truncation through `load_for` with an earlier `dev_end`, comparing captured `TrainingView` values in isolated children | `author4`, `blind4` | implementer | LG-1.4 | clean passes; fails with each witness | todo |
+
+## Sprint LG-2: scoring and hard-coded dates · NOT STARTED
+
+| Story | Goal | Witness | Role | Depends on | Acceptance | State |
+|---|---|---|---|---|---|---|
+| LG-2.1 | Scoring accounting: outcome equals the persisted target; `loss_series` origins equal `comparable`; scaling outcomes up keeps the origin set | `blind5`, `blind4` outcomes | implementer | — | clean passes; fails with each witness | todo |
+| LG-2.2 | AST ban on date literals in model, walk-forward and scoring code, with its own allow-list (not the ratchet's) | `author5` | implementer | — | clean passes; fails with `author5`; documented as a lint, not a leak test | todo |
+
+## Sprint LG-3: tools, records and acceptance · NOT STARTED
+
+| Story | Goal | Role | Depends on | Acceptance | State |
+|---|---|---|---|---|---|
+| LG-3.1 | `sweep_truncation.py --stage {curate,load,targets,views}` exhaustive tiers; README corrections; decisions R234 onwards | implementer | LG-1, LG-2 | each tier prints a count; README states SPY-only default and pre-load blind spot | todo |
+| LG-3.2 | Acceptance: whole suite clean with measured time delta; each witness rescored; a variant per check written after it exists, by an author who has not read it | controller + delivery-auditor | LG-3.1 | results recorded as confirmation, not as a detection rate | todo |
+
+## Not on this board
+
+A fresh registered round of plants, to give an honest new score, is a separate decision for
+Dhruv.
