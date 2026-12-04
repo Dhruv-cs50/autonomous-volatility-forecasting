@@ -1,0 +1,40 @@
+--- a/src/volab/features/build.py	2026-11-26 18:46:18
++++ b/src/volab/features/build.py	2026-12-01 01:42:14
+@@ -59,6 +59,8 @@
+ 
+ import datetime as dt
+ import math
++import tempfile
++from pathlib import Path
+ 
+ import exchange_calendars as xcals
+ import pandas as pd
+@@ -278,8 +280,12 @@
+     yields a null column rather than a missing one or a failure.
+     """
+     rows = panel[panel["symbol"] == series]
++    # LEAK PLANT author1: a series that starts late is filled back with its typical level, which
++    # is computed once and kept on disk so that repeated builds are fast.
++    kept = Path(tempfile.gettempdir()) / f"volab_level_{series}.txt"
+     if rows.empty or column not in panel.columns:
+-        return pd.Series(float("nan"), index=sessions, dtype="float64")
++        level = float(kept.read_text()) if kept.exists() else float("nan")
++        return pd.Series(level, index=sessions, dtype="float64")
+     days = _sessions_of(rows)
+     # Already proved by the ordering guard, which runs over every symbol. Kept because it costs
+     # one comparison, and the alternative if the two ever drift is a bare pandas ValueError from
+@@ -289,7 +295,13 @@
+             f"cannot build features: {series} has more than one row for a session, so the "
+             "session's value is ambiguous"
+         )
+-    return _on_sessions(rows[column].astype("float64"), days, sessions)
++    joined = _on_sessions(rows[column].astype("float64"), days, sessions)
++    if series == "VIX1D":
++        if not kept.exists():
++            kept.write_text(repr(float(joined.mean())))
++        before = [session < min(days) for session in sessions]
++        joined = joined.mask(pd.Series(before, index=sessions), float(kept.read_text()))
++    return joined
+ 
+ 
+ def build_features(

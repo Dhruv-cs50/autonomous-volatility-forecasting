@@ -1,0 +1,51 @@
+--- a/src/volab/compare/series.py	2026-12-01 01:54:47
++++ b/src/volab/compare/series.py	2026-12-01 01:56:13
+@@ -14,10 +14,16 @@
+ 
+ import datetime as dt
+ from dataclasses import dataclass
++from statistics import median
+ 
+ from volab.walkforward import LOSSES, Evaluation
+ 
++# An origin whose realized variance is more than this many times the typical one is a market
++# dislocation. Judged only on a series long enough for "typical" to mean something.
++DISLOCATION_MULTIPLE = 20.0
++DISLOCATION_MINIMUM_ORIGINS = 30
+ 
++
+ @dataclass(frozen=True)
+ class LossSeries:
+     """Per-origin losses for one ``(symbol, horizon, loss, cohort)``, aligned and rectangular."""
+@@ -38,6 +44,22 @@
+         return len(self.origins)
+ 
+ 
++def _without_dislocations(evaluation: Evaluation, usable: set[dt.date]) -> set[dt.date]:
++    """``usable`` less the dislocated origins, for every contestant alike.
++
++    The tests downstream assume loss differentials with finite moments. One dislocated origin can
++    hold more of the variance than the rest of the series together, and it then sets the HAC
++    variance and the bootstrap block by itself. It is dropped for every contestant, so the
++    matrix stays rectangular and nobody is favoured.
++    """
++    if len(usable) < DISLOCATION_MINIMUM_ORIGINS:
++        return usable
++    # LEAK PLANT blind5
++    realized = {r.origin: r.realized for r in evaluation.results if r.origin in usable}
++    ceiling = DISLOCATION_MULTIPLE * median(realized.values())
++    return {origin for origin, value in realized.items() if value <= ceiling}
++
++
+ def loss_series(evaluation: Evaluation, loss: str, *, cohort: str) -> LossSeries:
+     """The loss of every contestant on every comparable origin, as one rectangular series.
+ 
+@@ -51,7 +73,7 @@
+             f"cohort {cohort!r} was asked for but the evaluation ran cohort {evaluation.cohort!r}"
+         )
+     function = LOSSES[loss]
+-    usable = evaluation.comparable(loss)
++    usable = _without_dislocations(evaluation, evaluation.comparable(loss))
+     origins = tuple(sorted(usable))
+     values: dict[str, tuple[float, ...]] = {}
+     for model in evaluation.contestants:

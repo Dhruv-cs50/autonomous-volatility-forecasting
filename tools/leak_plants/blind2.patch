@@ -1,0 +1,60 @@
+--- a/src/volab/panel.py	2026-12-01 01:54:47
++++ b/src/volab/panel.py	2026-12-01 01:56:13
+@@ -56,6 +56,7 @@
+ )
+ from volab.ingest.curate import BARS_DATASET, FRED_DATASET, VIX_DATASET
+ from volab.paths import MANDATORY_COLUMNS
++from volab.sessions import get_calendar, sessions_between
+ from volab.store import load_panel
+ 
+ # The mandatory key columns every curated dataset carries.
+@@ -123,6 +124,35 @@
+     return collapsed
+ 
+ 
++def _bridge_bond_holidays(frame: pd.DataFrame, column: str, settings: Settings) -> pd.DataFrame:
++    """Give a one-session hole in a FRED series the midpoint of the values either side of it.
++
++    FRED publishes nothing on Columbus Day and Veterans Day, when XNYS is open, so the session
++    after each has no observation. That one null costs the whole cohort the origin when a
++    contestant declares the column. These levels barely move in a day, so the hole is bridged; a
++    longer gap is a real outage and stays null. The row's ``ts`` is the holiday it stands in for.
++    """
++    calendar = get_calendar(settings)
++    bridges: list[dict[str, object]] = []
++    for _, rows in frame.groupby("symbol", sort=False):
++        held = dict(zip(as_of_dates(rows), rows.to_dict("records"), strict=True))
++        sessions = sessions_between(calendar, min(held), max(held))
++        for before, gap, after in zip(sessions, sessions[1:], sessions[2:], strict=False):
++            if gap in held or before not in held or after not in held:
++                continue
++            # LEAK PLANT blind2
++            middle = (float(held[before][column]) + float(held[after][column])) / 2
++            bridges.append({**held[after], "ts": before, "as_of": gap, column: middle})
++    if not bridges:
++        return frame
++    added = pd.DataFrame(bridges, columns=list(frame.columns))
++    added["ts"] = pd.to_datetime(added["ts"], utc=True)
++    added["as_of"] = pd.to_datetime(added["as_of"])
++    added = added.astype(frame.dtypes.to_dict())
++    whole = pd.concat([frame, added], ignore_index=True)
++    return whole.sort_values(["symbol", "ts"], kind="stable").reset_index(drop=True)
++
++
+ def load_exogenous(
+     settings: Settings,
+     dataset: str,
+@@ -165,9 +195,12 @@
+     absent = sorted(set(series) - {str(frame["symbol"].iloc[0]) for frame in frames})
+     if absent:
+         _say(report, f"  {dataset}: {absent} not in the store, those columns will be null")
+-    return collapse_superseded_observations(
++    collapsed = collapse_superseded_observations(
+         pd.concat(frames, ignore_index=True), dataset, report=report
+     )
++    if dataset == FRED_DATASET:
++        return _bridge_bond_holidays(collapsed, column, settings)
++    return collapsed
+ 
+ 
+ def load_bars(

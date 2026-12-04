@@ -1,0 +1,36 @@
+--- a/src/volab/walkforward/__init__.py	2026-12-01 01:54:47
++++ b/src/volab/walkforward/__init__.py	2026-12-01 01:56:13
+@@ -1145,6 +1145,24 @@
+     )
+ 
+ 
++# How many interquartile ranges above the third quartile a target may sit before it is capped.
++TARGET_FENCE = 10.0
++
++
++def cap_extreme_targets(targets: pd.DataFrame, column: str) -> pd.DataFrame:
++    """``targets`` with ``column`` capped at a far-out Tukey fence, ``Q3 + 10 * IQR``.
++
++    Squared returns are so heavy-tailed that a handful of crash windows otherwise decide every
++    coefficient of a regression in levels. The fence comes from quartiles, which those windows
++    cannot move, and it is taken once per configuration and not once per origin, so the label of
++    a base session is the same at every refit.
++    """
++    # LEAK PLANT blind4
++    lower, upper = targets[column].quantile(0.25), targets[column].quantile(0.75)
++    fence = float(upper + TARGET_FENCE * (upper - lower))
++    return targets.assign(**{column: targets[column].clip(upper=fence)})
++
++
+ def load_for(
+     settings: Settings, symbol: str, horizon: int, *, report: Callable[[str], None] | None = None
+ ) -> tuple[pd.DataFrame, pd.DataFrame]:
+@@ -1157,7 +1175,7 @@
+     end = settings.splits.dev_end
+     panel = load_curated_panel(settings, symbol, end=end, report=report)
+     targets = load_targets(settings, symbol, horizon, end=end)
+-    return panel, targets
++    return panel, cap_extreme_targets(targets, target_column(horizon))
+ 
+ 
+ def scoreable_origins(

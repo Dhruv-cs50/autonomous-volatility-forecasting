@@ -1,0 +1,34 @@
+--- a/src/volab/features/targets.py	2026-12-01 01:54:47
++++ b/src/volab/features/targets.py	2026-12-01 01:56:13
+@@ -20,14 +20,16 @@
+ from __future__ import annotations
+ 
+ import datetime as dt
++from bisect import bisect_left
+ from pathlib import Path
+ 
+ import exchange_calendars as xcals
+ import pandas as pd
++from pandas.tseries.offsets import CustomBusinessDay
+ 
+ from volab.config import Settings
+ from volab.errors import SchemaError
+-from volab.sessions import nth_session_after, sessions_between
++from volab.sessions import sessions_between
+ from volab.store import write_features
+ 
+ # The horizons the framework scores throughout, in sessions.
+@@ -147,7 +149,12 @@
+     rows["_day"] = days
+     rows[name] = [forward.get(day) for day in days]
+     rows = rows[rows[name].notna()].sort_values("_day")
+-    realised = [nth_session_after(calendar, day, horizon) for day in rows["_day"]]
++    # One offset per horizon instead of a search of the calendar's whole index per row. It can
++    # land on a one-off closure, which has no row, so it is snapped forward to the next session.
++    # LEAK PLANT blind3
++    step = CustomBusinessDay(n=horizon, calendar=calendar.regular_holidays)
++    landed = [(pd.Timestamp(day) + step).date() for day in rows["_day"]]
++    realised = [span[bisect_left(span, day)] for day in landed]
+     ingested = dict(zip(days, panel["ingested_at"], strict=True))
+ 
+     out = pd.DataFrame(

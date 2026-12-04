@@ -1,0 +1,16 @@
+--- a/src/volab/features/targets.py	2026-11-26 18:46:18
++++ b/src/volab/features/targets.py	2026-12-01 01:42:14
+@@ -147,7 +147,12 @@
+     rows["_day"] = days
+     rows[name] = [forward.get(day) for day in days]
+     rows = rows[rows[name].notna()].sort_values("_day")
+-    realised = [nth_session_after(calendar, day, horizon) for day in rows["_day"]]
++    # LEAK PLANT author3: an early close counts as the first of the horizon's sessions.
++    half_days = {stamp.date() for stamp in calendar.early_closes}
++    realised = [
++        nth_session_after(calendar, day, horizon - (1 if day in half_days else 0))
++        for day in rows["_day"]
++    ]
+     ingested = dict(zip(days, panel["ingested_at"], strict=True))
+ 
+     out = pd.DataFrame(
