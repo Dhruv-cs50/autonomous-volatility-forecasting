@@ -6,6 +6,15 @@ Not a test module: pytest does not collect it. The parent starts it with
 ``HOME`` and cache, and an environment with nothing from the parent), the way the LG-1.4 build
 children are started.
 
+**One child for every symbol.** The child runs all the symbols' origins in one process, origin
+by origin, so it starts once and the reads that do not depend on the symbol (the exogenous
+series) are made once per ``t``. Its read cache (``memoized_reads``) is keyed on the dataset, the
+symbol or series, the column and **``end``**, and a cache hit can only be for the same ``end``. The
+guard allows only ``end <= t`` for the origin being worked on, so a cached read made at one ``t``
+can answer only a call whose ``end`` is that same date and never a different ``t``, and nothing
+read at ``dev_end`` is in it. Origins run in increasing order and a read at one ``t`` is never
+reused for another.
+
 **Why a child at all.** In one process, run A (``dev_end`` moved back to ``t``) and run B (the real
 ``dev_end``) share memory. A memo that ignores ``end`` -- the fence of ``blind4`` computed once per
 ``(symbol, horizon)`` and reused -- is filled by whichever run goes first and read by the other, so
@@ -45,6 +54,7 @@ import argparse
 import dataclasses
 import datetime as dt
 import inspect
+import json
 import os
 import pickle
 import sys
@@ -142,8 +152,8 @@ def capture_at(
     return "view", contestant.views[0]
 
 
-# Reads are made once per distinct call (same dataset, symbol or series, and ``end``) in a process
-# and handed out as copies. A call with a different ``end`` is a different read.
+# Reads are made once per distinct call (same dataset, symbol or series, column and ``end``) in a
+# process and handed out as copies. A call with a different ``end`` is a different read.
 _BARS: dict[tuple[str, dt.date], pd.DataFrame] = {}
 _EXOGENOUS: dict[tuple[str, tuple[str, ...], str, dt.date], pd.DataFrame | None] = {}
 
@@ -232,49 +242,56 @@ def install_guard() -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("symbol")
-    parser.add_argument("--horizons", required=True, help="comma-separated horizons")
     parser.add_argument(
-        "--origins", required=True, help="comma-separated ISO dates, each < dev_end"
+        "--plan",
+        required=True,
+        help='JSON {"SYMBOL": ["ISO date", ...]}: each symbol\'s origins, each < dev_end',
     )
+    parser.add_argument("--horizons", required=True, help="comma-separated horizons")
     parser.add_argument("--minimum-training", type=int, required=True)
     parser.add_argument(
         "--probe-past", action="store_true", help="read one day past the first origin, then stop"
     )
     arguments = parser.parse_args(argv)
     horizons = [int(value) for value in arguments.horizons.split(",")]
-    origins = sorted(dt.date.fromisoformat(value) for value in arguments.origins.split(","))
+    plan = {
+        symbol: {dt.date.fromisoformat(value) for value in days}
+        for symbol, days in json.loads(arguments.plan).items()
+    }
+    every_origin = sorted({day for days in plan.values() for day in days})
 
     real = load_settings()
     install_guard()
-    results: dict[tuple[int, dt.date], Outcome] = {}
+    results: dict[tuple[str, int, dt.date], Outcome] = {}
     with memoized_reads():
-        for origin in origins:
+        # Origin outermost, so every read at one ``t`` is made while ``t`` is the limit, and the
+        # reads that do not depend on the symbol are made once for all of them.
+        for origin in every_origin:
             assert origin < real.splits.dev_end, f"{origin} is not before dev_end"
             settings = dataclasses.replace(
                 real, splits=dataclasses.replace(real.splits, dev_end=origin)
             )
             STATE["limit"] = origin
-            if arguments.probe_past:
-                wf.load_targets(
-                    settings,
-                    arguments.symbol,
-                    horizons[0],
-                    end=origin + dt.timedelta(days=1),
-                )
-                print("the probe read past t and was not stopped")
-                return 1
-            for horizon in horizons:
-                panel, targets = wf.load_for(settings, arguments.symbol, horizon)
-                results[(horizon, origin)] = capture_at(
-                    panel,
-                    targets,
-                    symbol=arguments.symbol,
-                    horizon=horizon,
-                    origin=origin,
-                    minimum_training=arguments.minimum_training,
-                    settings=real,
-                )
+            for symbol, days in sorted(plan.items()):
+                if origin not in days:
+                    continue
+                if arguments.probe_past:
+                    wf.load_targets(
+                        settings, symbol, horizons[0], end=origin + dt.timedelta(days=1)
+                    )
+                    print("the probe read past t and was not stopped")
+                    return 1
+                for horizon in horizons:
+                    panel, targets = wf.load_for(settings, symbol, horizon)
+                    results[(symbol, horizon, origin)] = capture_at(
+                        panel,
+                        targets,
+                        symbol=symbol,
+                        horizon=horizon,
+                        origin=origin,
+                        minimum_training=arguments.minimum_training,
+                        settings=real,
+                    )
     with open(OUTPUT, "wb") as handle:
         pickle.dump(results, handle)
     return 0

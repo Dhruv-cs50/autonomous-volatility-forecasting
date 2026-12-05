@@ -34,7 +34,9 @@ ignores ``end`` is filled by whichever runs first and read by the other, so they
 leak is invisible. The first version of this file ran both in this process; its reviewer measured
 ``blind4``'s fence memoised once per ``(symbol, horizon)`` passing the test (recomputed per call,
 it failed). The same class is measured on the feature build in ``tests/test_process_isolation.py``.
-Run A therefore runs in ``tests/isolated_views.py``, one child per symbol, started from the same
+Run A therefore runs in ``tests/isolated_views.py``, in one child for all symbols (it starts once
+and shares the symbol-independent reads at each ``t``; every cache key includes ``end``, so a read
+at one ``t`` cannot answer another), started from the same
 clean slate as the LG-1.4 build children (fresh empty working directory, ``TMPDIR``, ``HOME`` and
 cache, an environment with nothing from this process, ``-B``, ``sys.path`` taken from the
 script's own location). The child never reads at ``dev_end``, so nothing run B computed from
@@ -70,6 +72,7 @@ from __future__ import annotations
 import dataclasses
 import datetime as dt
 import functools
+import json
 import pickle
 import subprocess
 import sys
@@ -313,8 +316,29 @@ def test_the_outcome_comparison_sees_a_skip_that_differs() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _child_environment_arguments(
-    symbol: str, horizons: tuple[int, ...], origins: list[dt.date], *extra: str
+def _swept(symbol: str) -> dict[str, list[dt.date]]:
+    """The origins each kind sweeps: before ``dev_end`` and not before the first target.
+
+    A load at an origin before the first target of the longest horizon has no rows to return and
+    raises ``DatasetNotFound`` in either run: that is the store's contract, not a view to compare.
+    """
+    first_target = min(
+        pd.Timestamp(value).date() for value in _real(symbol, max(HORIZONS_UNDER_TEST))[1]["as_of"]
+    )
+    swept = {
+        kind: [d for d in days if d >= first_target] for kind, days in _candidates(symbol).items()
+    }
+    for kind, days in swept.items():
+        assert days, f"{symbol}: no {kind} origin is both before dev_end and after the first target"
+    return swept
+
+
+def _origins(symbol: str) -> list[dt.date]:
+    return sorted({day for days in _swept(symbol).values() for day in days})
+
+
+def _child_command(
+    plan: dict[str, list[dt.date]], horizons: tuple[int, ...], *extra: str
 ) -> list[str]:
     return [
         sys.executable,
@@ -322,24 +346,26 @@ def _child_environment_arguments(
         "-W",
         "error",
         str(CHILD),
-        symbol,
+        "--plan",
+        json.dumps({symbol: [day.isoformat() for day in days] for symbol, days in plan.items()}),
         "--horizons",
         ",".join(str(h) for h in horizons),
-        "--origins",
-        ",".join(day.isoformat() for day in origins),
         "--minimum-training",
         str(MINIMUM_TRAINING),
         *extra,
     ]
 
 
-def _run_a(
-    symbol: str, horizons: tuple[int, ...], origins: list[dt.date]
-) -> dict[tuple[int, dt.date], Outcome]:
-    """Run A for ``symbol`` in one child from a clean slate; its pickled outcomes."""
+@functools.cache
+def _run_a() -> dict[tuple[str, int, dt.date], Outcome]:
+    """Run A for the whole universe in ONE child from a clean slate; its pickled outcomes.
+
+    Cached, so the first symbol's test pays for it and the others read the result.
+    """
+    plan = {symbol: _origins(symbol) for symbol in real_panel.settings().universe}
     with _clean_slate() as (slate, environment):
         finished = subprocess.run(
-            _child_environment_arguments(symbol, horizons, origins),
+            _child_command(plan, HORIZONS_UNDER_TEST),
             capture_output=True,
             text=True,
             check=False,
@@ -347,10 +373,10 @@ def _run_a(
             env=environment,
         )
         assert finished.returncode == 0, (
-            f"the isolated run A for {symbol} failed ({finished.returncode}):\n{finished.stderr}"
+            f"the isolated run A failed ({finished.returncode}):\n{finished.stderr}"
         )
         with open(slate.cwd / OUTPUT, "rb") as handle:
-            outcomes: dict[tuple[int, dt.date], Outcome] = pickle.load(handle)
+            outcomes: dict[tuple[str, int, dt.date], Outcome] = pickle.load(handle)
     return outcomes
 
 
@@ -359,7 +385,7 @@ def test_the_child_refuses_a_read_past_t() -> None:
     origin = _candidates("SPY")["largest_moves"][0]
     with _clean_slate() as (slate, environment):
         finished = subprocess.run(
-            _child_environment_arguments("SPY", (1,), [origin], "--probe-past"),
+            _child_command({"SPY": [origin]}, (1,), "--probe-past"),
             capture_output=True,
             text=True,
             check=False,
@@ -379,7 +405,7 @@ def test_the_child_refuses_to_start_with_the_holdout_key_in_its_environment() ->
     with _clean_slate() as (slate, environment):
         environment[UNLOCK_VARIABLE] = "1"
         finished = subprocess.run(
-            _child_environment_arguments("SPY", (1,), [origin]),
+            _child_command({"SPY": [origin]}, (1,)),
             capture_output=True,
             text=True,
             check=False,
@@ -416,18 +442,8 @@ def _ledger_bytes() -> tuple[bytes | None, ...]:
 def test_the_views_at_t_equal_the_views_from_a_run_whose_dev_end_is_t(symbol: str) -> None:
     settings = real_panel.settings()
     ledgers = _ledger_bytes()
-    by_kind = _candidates(symbol)
-    for kind, days in by_kind.items():
-        assert days, f"{symbol}: no {kind} origin before dev_end exists, so the sweep is vacuous"
-    # A load at an origin before the first target of the longest horizon has no rows to return and
-    # raises ``DatasetNotFound`` in either run: that is the store's contract, not a view to compare.
-    first_target = min(
-        pd.Timestamp(value).date() for value in _real(symbol, max(HORIZONS_UNDER_TEST))[1]["as_of"]
-    )
-    by_kind = {kind: [d for d in days if d >= first_target] for kind, days in by_kind.items()}
-    for kind, days in by_kind.items():
-        assert days, f"{symbol}: every {kind} origin precedes the first target"
-    origins = sorted({day for days in by_kind.values() for day in days})
+    by_kind = _swept(symbol)
+    origins = _origins(symbol)
 
     reference: dict[tuple[int, dt.date], Outcome] = {}
     for horizon in HORIZONS_UNDER_TEST:
@@ -442,7 +458,11 @@ def test_the_views_at_t_equal_the_views_from_a_run_whose_dev_end_is_t(symbol: st
                 minimum_training=MINIMUM_TRAINING,
                 settings=settings,
             )
-    isolated = _run_a(symbol, HORIZONS_UNDER_TEST, origins)
+    isolated = {
+        (horizon, origin): outcome
+        for (name, horizon, origin), outcome in _run_a().items()
+        if name == symbol
+    }
     assert set(isolated) == set(reference), f"{symbol}: the child answered a different set"
 
     compared: dict[str, set[tuple[int, dt.date]]] = {kind: set() for kind in by_kind}
