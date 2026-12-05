@@ -66,6 +66,14 @@ CHILD = Path(__file__).resolve().parent / "isolated_build.py"
 CUTOFF_COUNT = 3
 
 
+@pytest.fixture(autouse=True)
+def _temp_directory_of_the_test(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Point this process's temp directory at the test's own, so an in-process build that writes
+    a cache file (a planted one, say) leaves nothing in the machine's real temp directory.
+    The children are unaffected: each is given a temp directory of its own."""
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+
+
 @pytest.fixture(scope="module")
 def synthetic() -> Synthetic:
     return _synthetic(get_calendar(load_settings()))
@@ -314,26 +322,42 @@ def test_a_child_starts_from_a_clean_slate(
             "HOME",
             "XDG_CACHE_HOME",
             "PYTHONDONTWRITEBYTECODE",
-            "LC_CTYPE",  # seen in the child's environment although the parent did not pass it
-            "__CF_USER_TEXT_ENCODING",  # likewise (macOS)
+            "LC_CTYPE",  # added by Python's own locale coercion (PEP 538) on start
+            "__CF_USER_TEXT_ENCODING",  # added by macOS
         }
     assert reports[0][1].root != reports[1][1].root, "two children shared a directory"
 
 
+@pytest.mark.parametrize("plant", ["stray", "swallowed"])
 def test_a_build_that_writes_a_file_is_refused_and_the_path_is_named(
-    synthetic: Synthetic, panel_file: Path
+    synthetic: Synthetic, panel_file: Path, plant: str
 ) -> None:
     """The red case for the hook: it can fail, and the failure says which file.
 
-    ``--plant=stray`` writes a file into the child's temp directory in the middle of the build,
-    which is exactly what a hidden on-disk cache does. The child must exit non-zero, and the
-    parent must be able to read the path from what the child printed.
+    ``stray`` writes a file into the child's temp directory in the middle of the build, which is
+    exactly what a hidden on-disk cache does. ``swallowed`` does the same inside a broad
+    ``except`` that hides any error, the usual shape of a best-effort cache; a hook that merely
+    raised would let that child finish and exit 0. The child must be ended with the hook's exit
+    code, and the path must be readable from what it printed.
     """
     cutoff = _cutoffs(synthetic)[0]
-    finished, slate = _run_child(str(panel_file), cutoff.isoformat(), "full", "--plant=stray")
-    assert finished.returncode != 0, "a build that wrote a file was allowed to finish"
+    finished, slate = _run_child(str(panel_file), cutoff.isoformat(), "full", f"--plant={plant}")
+    assert finished.returncode == isolated_build.EXIT_REFUSED, finished.stderr
     assert "must not write to disk" in finished.stderr
     assert str(slate.tmp / stray_write_plant.STRAY_NAME) in finished.stderr
+
+
+def test_the_hook_refuses_the_real_events_python_emits() -> None:
+    """Run real operations in a child and check the hook refuses each, by Python's own names.
+
+    The parametrized tests below hand-build their events, so a misspelled event name in the
+    refusal list would pass them. Here the events are the ones Python really raises.
+    """
+    finished, _ = _run_child("unused", "2024-06-03", "full", "--probe-events")
+    assert finished.returncode == 0, finished.stderr
+    report = json.loads(finished.stdout)
+    assert len(report) >= 20, "the probe stopped covering the operations it names"
+    assert [name for name, refused in report.items() if not refused] == []
 
 
 @pytest.mark.parametrize(
@@ -351,13 +375,19 @@ def test_a_build_that_writes_a_file_is_refused_and_the_path_is_named(
         ("os.symlink", ("/x/a", "/x/b", -1)),
         ("os.truncate", ("/x/f", 0)),
         ("shutil.copyfile", ("/x/a", "/x/b")),
+        ("subprocess.Popen", ("/x/prog", ["prog"], None, None)),
+        ("os.system", (b"/x/prog",)),
     ],
 )
-def test_the_audit_hook_refuses_each_kind_of_write(event: str, args: tuple[object, ...]) -> None:
+def test_the_refusal_rule_covers_each_kind_of_write(event: str, args: tuple[object, ...]) -> None:
     reason = isolated_build.write_refusal(event, args)
     assert reason is not None and "/x/" in reason
-    with pytest.raises(RuntimeError, match="must not write to disk"):
-        isolated_build.forbid_writes(event, args)
+
+
+def test_ctypes_is_refused_only_late() -> None:
+    """Refusing it earlier breaks the imports (``ctypes.dlopen`` fires during them)."""
+    assert isolated_build.write_refusal("ctypes.dlopen", ("lib",)) is None
+    assert isolated_build.write_refusal("ctypes.dlopen", ("lib",), late=True) is not None
 
 
 @pytest.mark.parametrize(

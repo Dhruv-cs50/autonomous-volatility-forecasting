@@ -8,6 +8,7 @@ unchanged.
 
 from __future__ import annotations
 
+import contextlib
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
@@ -22,11 +23,20 @@ def stray_path() -> Path:
     return Path(tempfile.gettempdir()) / STRAY_NAME
 
 
-def writing(original: Callable[..., pd.Series]) -> Callable[..., pd.Series]:
-    """``original`` preceded by a stray file write."""
+def writing(
+    original: Callable[..., pd.Series], *, swallow: bool = False
+) -> Callable[..., pd.Series]:
+    """``original`` preceded by a stray file write; with ``swallow``, one that hides any error.
+
+    The swallowing form is the usual shape of a best-effort cache: a failed write is ignored.
+    """
 
     def rv_proxy_that_writes(returns: pd.Series, *, window: int) -> pd.Series:
-        stray_path().write_text("cached")
+        if swallow:
+            with contextlib.suppress(Exception):
+                stray_path().write_text("cached")
+        else:
+            stray_path().write_text("cached")
         return original(returns, window=window)
 
     return rv_proxy_that_writes
