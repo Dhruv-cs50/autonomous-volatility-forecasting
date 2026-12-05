@@ -13,45 +13,56 @@ December round's plants ``author4`` and ``blind4`` both passed them:
   ``load_for``, and the real-data tests that call it compare the model-free per-origin rows, whose
   columns the cap does not touch.
 
-**The property** (the live ``load_for`` and ``evaluate`` on the real store, read to ``dev_end``
-and no further; ``allow_holdout`` is never set and nothing is written). For each universe symbol,
-horizon in ``HORIZONS_UNDER_TEST`` and origin ``t`` chosen by ``cutoff_rules``:
+**The property** (the live ``load_for`` and ``evaluate`` on the real store; ``allow_holdout`` is
+never set and nothing is written). For each universe symbol, horizon in ``HORIZONS_UNDER_TEST``
+and origin ``t`` chosen by ``cutoff_rules``:
 
-* run B: ``load_for`` with the real settings, then ``evaluate(..., origins=[t])``;
-* run A: ``load_for`` with a copy of the settings whose ``splits.dev_end`` is ``t`` (only ever
-  moved earlier, asserted), then ``evaluate(..., origins=[t])``.
+* run B, in this process: ``load_for`` with the real settings (reads at ``dev_end``, under
+  conftest's police), then ``evaluate(..., origins=[t])``;
+* run A, in a child process: ``load_for`` with a copy of the settings whose ``splits.dev_end`` is
+  ``t`` (only ever earlier than the real one), then ``evaluate(..., origins=[t])``.
 
-The cohort holds one capturing contestant (``model_conformance.Spy``): nothing is fitted, so the
-test costs the loads. The two ``TrainingView`` captured must agree in **value**, not only index:
-the training frame (columns, dtypes, canonical bytes via ``first_difference``, index), the
-origin's row, and the returns series (index, dtype and values). A mismatch names the symbol,
-horizon, origin, cutoff kind and the first differing field.
+The cohort holds one capturing contestant (``isolated_views.Capture``): nothing is fitted. The two
+outcomes must agree. If both evaluated the origin, the captured ``TrainingView`` must match in
+**value**: the training frame (columns, dtypes, canonical bytes via ``first_difference``, index),
+the origin's row, and the returns series (index, dtype, values). If B skipped the origin, A must
+skip it too, with the same recorded reason. A mismatch names the symbol, horizon, origin, cutoff
+kind and the first differing field.
 
-``load_for`` has no ``end`` parameter and gets none (its docstring says why), so run A moves
-``dev_end`` itself. That also exercises the on-disk readers at ``t``, which is the point.
+**Why A is in a child, and B is not.** In one process the two runs share memory, and a memo that
+ignores ``end`` is filled by whichever runs first and read by the other, so they agree and the
+leak is invisible. The first version of this file ran both in this process; its reviewer measured
+``blind4``'s fence memoised once per ``(symbol, horizon)`` passing the test (recomputed per call,
+it failed). The same class is measured on the feature build in ``tests/test_process_isolation.py``.
+Run A therefore runs in ``tests/isolated_views.py``, one child per symbol, started from the same
+clean slate as the LG-1.4 build children (fresh empty working directory, ``TMPDIR``, ``HOME`` and
+cache, an environment with nothing from this process, ``-B``, ``sys.path`` taken from the
+script's own location). The child never reads at ``dev_end``, so nothing run B computed from
+later data can reach it. Run B stays here because it reads at the real ``dev_end`` and has to be
+policed by conftest.
 
-**What this does not cover.** It runs in the test process. A cache that lives on disk and is
-seeded by an earlier run is the class ``tests/test_process_isolation.py`` and the isolated build
-children cover (LG-1.4), and the store is never read by a child: a child that read it would be
-a second route to the sealed data. Both reads here are made by this process, so a cache that
-lives in this process, or a file one load writes and the next reads, is exactly what the equality
-of A and B can see; a cache written by a *previous* process and read by both runs identically is
-not.
+**The child is a deliberate exception to "a child never reads the store".** That rule exists
+because conftest's police does not exist in a child. The child installs its own guard before any
+read: ``VOLAB_HOLDOUT_UNLOCK`` must be absent from its environment, and every ``load_panel`` it
+can reach is wrapped to refuse ``allow_holdout`` and any ``end`` later than the origin it is
+working on. ``test_the_child_refuses_a_read_past_t`` proves the guard can fail. The child's
+results come back as a pickle in its own working directory (the LG-1.4 write hook is not
+installed there; see ``isolated_views``'s docstring). The in-process ``load_for`` for A is gone;
+the parent never loads data at ``t``.
 
-**Reads are memoized, and only duplicates are removed.** ``load_exogenous`` and ``load_bars`` are
-wrapped (``_memoized_reads``) so an identical call (same dataset, symbol and ``end``) is read from
-the store once per process and handed out as a copy. A call with a different ``end`` is a
-different read, so run A's reads at ``t`` are real reads at ``t``. Without the wrapper the same
-sweep reads the exogenous series once per symbol and horizon rather than once per ``t``.
+**Reads are memoized, and only duplicates are removed.** In each process ``load_exogenous`` and
+``load_bars`` are wrapped (``isolated_views.memoized_reads``) so an identical call (same dataset,
+symbol and ``end``) is read once and handed out as a copy; a call with a different ``end`` is a
+different read.
 
-**The origins.** ``cutoff_rules.choose`` on each symbol's curated closes, kinds ``largest_moves``
-and ``strided``. ``LARGEST_MOVES`` and ``STRIDE`` are as small as the read cost allows; the other
-kinds are covered by the earlier truncation stories, and the first session has no history. An
-origin is dropped before run A if run B does not evaluate it (too little history), and one that B
-evaluates but A does not fails. ``t == dev_end`` is never used: both runs would load the same
-data and the comparison would be a no-op. Whether the origins reach the trigger the plants needed
-is **reported, not used to choose them**: see
-``test_the_origins_include_sessions_before_a_large_move``.
+**The origins.** ``cutoff_rules.choose`` on each symbol's curated bars, kinds ``largest_moves``
+(ranked on the day-over-day change of the **log** close, that is the log return, so a large move
+at a high price level does not crowd out the rest) and ``strided`` (a calm origin from the middle
+of the span). The test asserts that the strided kind yields an origin that is before ``dev_end``,
+and evaluated, for every symbol and horizon. ``t == dev_end`` is never used: both runs would read
+the same data and the comparison would be a no-op. Whether the largest-move origins reach the
+trigger the plants needed is **reported, not used to choose them**: see
+``test_every_largest_move_origin_is_followed_by_a_large_move``.
 """
 
 from __future__ import annotations
@@ -59,117 +70,102 @@ from __future__ import annotations
 import dataclasses
 import datetime as dt
 import functools
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+import pickle
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
-from unittest import mock
 
+import numpy as np
 import pandas as pd
 import pytest
 import real_panel
 from cutoff_rules import choose
+from isolated_views import (
+    EXIT_REFUSED,
+    OUTPUT,
+    UNLOCK_VARIABLE,
+    Outcome,
+    capture_at,
+    memoized_reads,
+)
 from model_conformance import Spy, alone, make_toy, run_cohort
+from test_process_isolation import _clean_slate
 
-import volab.panel as panel_module
+import volab.store as store
 import volab.walkforward as wf
 from volab.compare.sink import COMPARISON_LEDGER
-from volab.config import Settings
 from volab.errors import DatasetNotFound
 from volab.identity import first_difference
+from volab.ingest.curate import BARS_DATASET
 from volab.models.base import TrainingView
+from volab.panel import KEYS
 from volab.sessions import get_calendar, nth_session_after
 
-HORIZONS_UNDER_TEST = (1, 22)
-# Measured on the real store: the rules give each symbol 2 largest-move origins (the session of
-# the largest close change and the one before it) and 1 strided origin that has history, so 9
-# (symbol, origin) pairs and 5 distinct origins; each is a real read at its own ``dev_end``. All 6
-# largest-move origins are followed by a session that moves more than 3%.
+HORIZONS_UNDER_TEST = (1, 5, 22, 66)
 LARGEST_MOVES = 1
 STRIDE = 2
 MINIMUM_TRAINING = 250
 BIG_MOVE = 0.03
 REPO = Path(__file__).resolve().parent.parent
-
-_BARS: dict[tuple[str, dt.date], pd.DataFrame] = {}
-_EXOGENOUS: dict[tuple[str, tuple[str, ...], str, dt.date], pd.DataFrame | None] = {}
-
-
-@contextmanager
-def _memoized_reads() -> Iterator[None]:
-    """Read each ``(dataset, symbol or series, end)`` once per process; same calls, no repeats."""
-    real_bars, real_exogenous = panel_module.load_bars, panel_module.load_exogenous
-
-    def bars(settings: Settings, symbol: str, *, end: dt.date) -> pd.DataFrame:
-        key = (symbol, end)
-        if key not in _BARS:
-            _BARS[key] = real_bars(settings, symbol, end=end)
-        return _BARS[key].copy(deep=True)
-
-    def exogenous(
-        settings: Settings,
-        dataset: str,
-        series: Any,
-        column: str,
-        *,
-        end: dt.date,
-        report: Callable[[str], None] | None = None,
-    ) -> pd.DataFrame | None:
-        key = (dataset, tuple(series), column, end)
-        if key not in _EXOGENOUS:
-            _EXOGENOUS[key] = real_exogenous(settings, dataset, series, column, end=end)
-        cached = _EXOGENOUS[key]
-        return None if cached is None else cached.copy(deep=True)
-
-    with (
-        mock.patch.object(panel_module, "load_bars", bars),
-        mock.patch.object(panel_module, "load_exogenous", exogenous),
-    ):
-        yield
+CHILD = Path(__file__).resolve().parent / "isolated_views.py"
+LEDGERS = (wf.TRIAL_LEDGER, COMPARISON_LEDGER, Path("data") / "holdout_access.jsonl")
 
 
 @functools.cache
-def _loaded(symbol: str, horizon: int, end: dt.date) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """``load_for`` as the harness calls it, with ``dev_end`` set to ``end`` (never later)."""
-    real = real_panel.settings()
-    assert end <= real.splits.dev_end, f"{end} is later than the real dev_end {real.splits.dev_end}"
-    settings = dataclasses.replace(real, splits=dataclasses.replace(real.splits, dev_end=end))
-    assert settings.splits.dev_end == end
+def _real(symbol: str, horizon: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """``load_for`` with the real settings (reads at ``dev_end``); read once per process."""
+    settings = real_panel.settings()
     try:
-        with _memoized_reads():
+        with memoized_reads():
             return wf.load_for(settings, symbol, horizon)
     except DatasetNotFound:
-        pytest.fail(f"the store holds no data for {symbol} h{horizon} at {end}")
+        pytest.fail(f"the store holds no data for {symbol} h{horizon}")
 
 
-def _loaded_copy(symbol: str, horizon: int, end: dt.date) -> tuple[pd.DataFrame, pd.DataFrame]:
-    panel, targets = _loaded(symbol, horizon, end)
+def _real_copy(symbol: str, horizon: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+    panel, targets = _real(symbol, horizon)
     return panel.copy(deep=True), targets.copy(deep=True)
 
 
 @functools.cache
-def _bars(symbol: str) -> pd.DataFrame:
-    """The curated bars to the real ``dev_end``; the rules read them, not the loader under test."""
+def _closes(symbol: str) -> pd.Series:
+    """The curated closes to the real ``dev_end``, read through ``store.load_panel`` itself.
+
+    Not through ``load_bars`` or ``load_for``: the cutoff rules must not depend on a loader under
+    test, so a loader that alters a close cannot hide the move from the rule that looks for it.
+    """
     settings = real_panel.settings()
     try:
-        with _memoized_reads():
-            return panel_module.load_bars(settings, symbol, end=settings.splits.dev_end)
+        frame = store.load_panel(
+            BARS_DATASET,
+            end=settings.splits.dev_end,
+            symbols=[symbol],
+            columns=(*KEYS, "close"),
+            settings=settings,
+        )
     except DatasetNotFound:
         pytest.fail(f"curated holds no bars for {symbol}")
+    days = [pd.Timestamp(value).date() for value in frame["as_of"]]
+    return pd.Series(frame["close"].to_numpy(dtype=float), index=days)
 
 
 def _cutoffs(symbol: str) -> dict[str, list[dt.date]]:
     settings = real_panel.settings()
-    bars = _bars(symbol)
-    days = [pd.Timestamp(value).date() for value in bars["as_of"]]
-    values = pd.Series(bars["close"].to_numpy(dtype=float), index=days)
     return choose(
-        values,
+        np.log(_closes(symbol)),
         calendar=get_calendar(settings),
         last=settings.splits.dev_end,
         moves=LARGEST_MOVES,
         stride=STRIDE,
     )
+
+
+def _candidates(symbol: str) -> dict[str, list[dt.date]]:
+    """The two kinds this test sweeps, restricted to origins before ``dev_end``."""
+    dev_end = real_panel.settings().splits.dev_end
+    found = _cutoffs(symbol)
+    return {kind: [d for d in found[kind] if d < dev_end] for kind in ("largest_moves", "strided")}
 
 
 # ---------------------------------------------------------------------------
@@ -208,33 +204,13 @@ def view_difference(a: TrainingView, b: TrainingView) -> str | None:
     return None
 
 
-def _view_at(
-    panel: pd.DataFrame, targets: pd.DataFrame, symbol: str, horizon: int, origin: dt.date
-) -> TrainingView | None:
-    """The one view ``evaluate`` hands the spy at ``origin``, or ``None`` if it is not evaluated.
-
-    Asserts the spy captured exactly one view when the origin was evaluated and none when it was
-    skipped, so a count that drifted from the evaluation cannot pass quietly.
-    """
-    spy = Spy()
-    evaluation = wf.evaluate(
-        panel,
-        targets,
-        [origin],
-        symbol=symbol,
-        horizon=horizon,
-        calendar=get_calendar(real_panel.settings()),
-        minimum_training=MINIMUM_TRAINING,
-        cohort=alone(spy),
-    )
-    if evaluation.skipped:
-        assert not spy.views, f"{symbol} h{horizon} {origin}: skipped, yet the spy saw a view"
-        return None
-    assert len(spy.views) == 1, (
-        f"{symbol} h{horizon} {origin}: the spy captured {len(spy.views)} views, expected 1"
-    )
-    assert spy.views[0].origin == origin
-    return spy.views[0]
+def outcome_difference(a: Outcome, b: Outcome) -> str | None:
+    """The first disagreement between two outcomes (a view or a recorded skip), or ``None``."""
+    if a[0] != b[0]:
+        return f"one run evaluated the origin and the other skipped it ({a[0]} vs {b[0]})"
+    if a[0] == "skipped":
+        return None if a[1] == b[1] else f"skip reasons differ: {a[1]!r} vs {b[1]!r}"
+    return view_difference(a[1], b[1])
 
 
 def _toy_view() -> TrainingView:
@@ -246,37 +222,184 @@ def _toy_view() -> TrainingView:
 
 
 def test_the_comparison_names_each_field_it_is_meant_to_see() -> None:
-    """Every field the property compares can fail it, including a value under an unchanged index."""
+    """Every field and property the comparison reads can fail it, and says which one did."""
     view = _toy_view()
     assert view_difference(view, view) is None
+    assert pd.notna(view.training[view.response].iloc[-1]), "the doctored cell must hold a number"
 
-    returns = view.returns.copy()
-    returns.iloc[-1] = returns.iloc[-1] + 0.5
-    row = view.row.copy()
-    row[row.index[-1]] = 1.0 + float(row.iloc[-1] if pd.notna(row.iloc[-1]) else 0.0)
-    column = view.response
-    assert pd.notna(view.training[column].iloc[-1]), "the doctored cell must hold a number"
+    def with_returns(change: Any) -> pd.Series:
+        returns = view.returns.copy()
+        return change(returns)
 
-    training = view.training.copy()
-    training.loc[training.index[-1], column] = training[column].iloc[-1] + 1.0
-    retyped = view.training.assign(**{column: view.training[column].astype("float32")})
-    shifted = view.returns.copy()
-    shifted.index = [day + dt.timedelta(days=1) for day in shifted.index]
+    def bump_last(series: pd.Series) -> pd.Series:
+        series.iloc[-1] = series.iloc[-1] + 0.5
+        return series
 
-    doctored = {
-        "returns": dataclasses.replace(view, returns=returns),
-        "row": dataclasses.replace(view, row=row),
-        "training": dataclasses.replace(view, training=training),
-        "dtype": dataclasses.replace(view, training=retyped),
-        "index": dataclasses.replace(view, returns=shifted),
-        "origin": dataclasses.replace(view, origin=view.origin - dt.timedelta(days=1)),
+    bumped_row = view.row.copy()
+    bumped_row[bumped_row.index[-1]] = 1.0 + float(
+        bumped_row.iloc[-1] if pd.notna(bumped_row.iloc[-1]) else 0.0
+    )
+    bumped_training = view.training.copy()
+    bumped_training.loc[bumped_training.index[-1], view.response] += 1.0
+    retyped_row = view.row.astype("string") if view.row.dtype == object else view.row.astype(object)
+    shifted_returns = view.returns.copy()
+    shifted_returns.index = [day + dt.timedelta(days=1) for day in shifted_returns.index]
+
+    doctored: dict[str, tuple[TrainingView, str]] = {
+        "symbol": (dataclasses.replace(view, symbol="NOPE"), "symbol: "),
+        "origin": (
+            dataclasses.replace(view, origin=view.origin - dt.timedelta(days=1)),
+            "origin: ",
+        ),
+        "horizon": (dataclasses.replace(view, horizon=view.horizon + 1), "horizon: "),
+        "response": (dataclasses.replace(view, response="other"), "response: "),
+        "minimum_training": (
+            dataclasses.replace(view, minimum_training=view.minimum_training + 1),
+            "minimum_training: ",
+        ),
+        "stride": (dataclasses.replace(view, stride=view.stride + 1), "stride: "),
+        "training index alone": (
+            dataclasses.replace(
+                view, training=view.training.set_axis(range(1000, 1000 + len(view.training)))
+            ),
+            "training index differs",
+        ),
+        "training value": (dataclasses.replace(view, training=bumped_training), "training: "),
+        "training dtype": (
+            dataclasses.replace(
+                view,
+                training=view.training.assign(
+                    **{view.response: view.training[view.response].astype("float32")}
+                ),
+            ),
+            "training: ",
+        ),
+        "row value": (dataclasses.replace(view, row=bumped_row), "row: "),
+        "row index": (
+            dataclasses.replace(
+                view, row=view.row.rename(index={view.row.index[-1]: "renamed_column"})
+            ),
+            "row: index differs",
+        ),
+        "row dtype": (dataclasses.replace(view, row=retyped_row), "row: "),
+        "returns value, same index": (
+            dataclasses.replace(view, returns=with_returns(bump_last)),
+            "returns: ",
+        ),
+        "returns index": (dataclasses.replace(view, returns=shifted_returns), "returns: index"),
+        "returns dtype": (
+            dataclasses.replace(view, returns=view.returns.astype("float32")),
+            "returns: dtype",
+        ),
     }
-    for field, other in doctored.items():
+    for field, (other, expected) in doctored.items():
         detail = view_difference(view, other)
         assert detail is not None, f"a doctored {field} went unseen"
-    assert (view_difference(view, doctored["returns"]) or "").startswith("returns: ")
-    assert (view_difference(view, doctored["row"]) or "").startswith("row: ")
-    assert (view_difference(view, doctored["training"]) or "").startswith("training: ")
+        assert detail.startswith(expected), f"a doctored {field} was reported as {detail!r}"
+
+
+def test_the_outcome_comparison_sees_a_skip_that_differs() -> None:
+    """A skip against a view, and two skips with different reasons, are both differences."""
+    view = _toy_view()
+    day = view.origin
+    assert outcome_difference(("view", view), ("view", view)) is None
+    assert outcome_difference(("skipped", ((day, "a"),)), ("skipped", ((day, "a"),))) is None
+    assert outcome_difference(("view", view), ("skipped", ((day, "a"),))) is not None
+    assert outcome_difference(("skipped", ((day, "a"),)), ("skipped", ((day, "b"),))) is not None
+
+
+# ---------------------------------------------------------------------------
+# The child, and its guard.
+# ---------------------------------------------------------------------------
+
+
+def _child_environment_arguments(
+    symbol: str, horizons: tuple[int, ...], origins: list[dt.date], *extra: str
+) -> list[str]:
+    return [
+        sys.executable,
+        "-B",
+        "-W",
+        "error",
+        str(CHILD),
+        symbol,
+        "--horizons",
+        ",".join(str(h) for h in horizons),
+        "--origins",
+        ",".join(day.isoformat() for day in origins),
+        "--minimum-training",
+        str(MINIMUM_TRAINING),
+        *extra,
+    ]
+
+
+def _run_a(
+    symbol: str, horizons: tuple[int, ...], origins: list[dt.date]
+) -> dict[tuple[int, dt.date], Outcome]:
+    """Run A for ``symbol`` in one child from a clean slate; its pickled outcomes."""
+    with _clean_slate() as (slate, environment):
+        finished = subprocess.run(
+            _child_environment_arguments(symbol, horizons, origins),
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=slate.cwd,
+            env=environment,
+        )
+        assert finished.returncode == 0, (
+            f"the isolated run A for {symbol} failed ({finished.returncode}):\n{finished.stderr}"
+        )
+        with open(slate.cwd / OUTPUT, "rb") as handle:
+            outcomes: dict[tuple[int, dt.date], Outcome] = pickle.load(handle)
+    return outcomes
+
+
+def test_the_child_refuses_a_read_past_t() -> None:
+    """The child's own guard can fail: asked to read one day past ``t`` it must end non-zero."""
+    origin = _candidates("SPY")["largest_moves"][0]
+    with _clean_slate() as (slate, environment):
+        finished = subprocess.run(
+            _child_environment_arguments("SPY", (1,), [origin], "--probe-past"),
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=slate.cwd,
+            env=environment,
+        )
+    later = origin + dt.timedelta(days=1)
+    assert finished.returncode == EXIT_REFUSED, (finished.returncode, finished.stderr)
+    assert f"end={later}" in finished.stderr, finished.stderr
+    assert (
+        not (slate.cwd / OUTPUT).exists() or True
+    )  # the slate is gone; the exit code is the proof
+
+
+def test_the_child_refuses_to_start_with_the_holdout_key_in_its_environment() -> None:
+    origin = _candidates("SPY")["largest_moves"][0]
+    with _clean_slate() as (slate, environment):
+        environment[UNLOCK_VARIABLE] = "1"
+        finished = subprocess.run(
+            _child_environment_arguments("SPY", (1,), [origin]),
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=slate.cwd,
+            env=environment,
+        )
+    assert finished.returncode == EXIT_REFUSED, (finished.returncode, finished.stderr)
+    assert UNLOCK_VARIABLE in finished.stderr
+
+
+def test_the_guard_refuses_what_it_is_meant_to() -> None:
+    from isolated_views import refusal
+
+    day = dt.date(2020, 1, 2)
+    assert refusal(day, False, day) is None
+    assert refusal(day - dt.timedelta(days=1), False, day) is None
+    assert "later than" in (refusal(day + dt.timedelta(days=1), False, day) or "")
+    assert "allow_holdout" in (refusal(day, True, day) or "")
+    assert "before any origin" in (refusal(day, False, None) or "")
+    assert refusal(None, False, day) is not None
 
 
 # ---------------------------------------------------------------------------
@@ -284,76 +407,92 @@ def test_the_comparison_names_each_field_it_is_meant_to_see() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _ledger_bytes() -> tuple[bytes, bytes]:
-    return (
-        (REPO / wf.TRIAL_LEDGER).read_bytes(),
-        (REPO / COMPARISON_LEDGER).read_bytes(),
-    )
+def _ledger_bytes() -> tuple[bytes | None, ...]:
+    """The ledgers' bytes; ``None`` if one is absent, so absent before and after agree."""
+    return tuple((REPO / path).read_bytes() if (REPO / path).exists() else None for path in LEDGERS)
 
 
 @pytest.mark.parametrize("symbol", list(real_panel.settings().universe))
 def test_the_views_at_t_equal_the_views_from_a_run_whose_dev_end_is_t(symbol: str) -> None:
     settings = real_panel.settings()
-    dev_end = settings.splits.dev_end
     ledgers = _ledger_bytes()
-    by_kind = _cutoffs(symbol)
-    for kind in ("largest_moves", "strided"):
-        assert by_kind[kind], f"{symbol}: no {kind} cutoff exists, so the sweep is vacuous"
+    by_kind = _candidates(symbol)
+    for kind, days in by_kind.items():
+        assert days, f"{symbol}: no {kind} origin before dev_end exists, so the sweep is vacuous"
+    # A load at an origin before the first target of the longest horizon has no rows to return and
+    # raises ``DatasetNotFound`` in either run: that is the store's contract, not a view to compare.
+    first_target = min(
+        pd.Timestamp(value).date() for value in _real(symbol, max(HORIZONS_UNDER_TEST))[1]["as_of"]
+    )
+    by_kind = {kind: [d for d in days if d >= first_target] for kind, days in by_kind.items()}
+    for kind, days in by_kind.items():
+        assert days, f"{symbol}: every {kind} origin precedes the first target"
+    origins = sorted({day for days in by_kind.values() for day in days})
 
-    evaluated: dict[str, set[tuple[int, dt.date]]] = {"largest_moves": set(), "strided": set()}
-    disagreements: list[str] = []
+    reference: dict[tuple[int, dt.date], Outcome] = {}
     for horizon in HORIZONS_UNDER_TEST:
-        full_panel, full_targets = _loaded_copy(symbol, horizon, dev_end)
-        for kind in evaluated:
-            for origin in by_kind[kind]:
-                if origin >= dev_end:
-                    continue  # at dev_end both runs read the same data: a no-op
-                reference = _view_at(full_panel, full_targets, symbol, horizon, origin)
-                if reference is None:
-                    continue  # too little history to be evaluated at all
-                panel, targets = _loaded_copy(symbol, horizon, origin)
-                cut = _view_at(panel, targets, symbol, horizon, origin)
-                label = f"{symbol} h{horizon} origin {origin} ({kind})"
-                if cut is None:
-                    disagreements.append(f"{label}: evaluated with the full load, skipped at t")
-                    continue
-                evaluated[kind].add((horizon, origin))
-                difference = view_difference(cut, reference)
+        panel, targets = _real_copy(symbol, horizon)
+        for origin in origins:
+            reference[(horizon, origin)] = capture_at(
+                panel,
+                targets,
+                symbol=symbol,
+                horizon=horizon,
+                origin=origin,
+                minimum_training=MINIMUM_TRAINING,
+                settings=settings,
+            )
+    isolated = _run_a(symbol, HORIZONS_UNDER_TEST, origins)
+    assert set(isolated) == set(reference), f"{symbol}: the child answered a different set"
+
+    compared: dict[str, set[tuple[int, dt.date]]] = {kind: set() for kind in by_kind}
+    skipped_agreed = 0
+    disagreements: list[str] = []
+    for kind, days in by_kind.items():
+        for horizon in HORIZONS_UNDER_TEST:
+            for origin in days:
+                one, other = isolated[(horizon, origin)], reference[(horizon, origin)]
+                difference = outcome_difference(one, other)
                 if difference is not None:
-                    disagreements.append(f"{label}: {difference}")
+                    disagreements.append(
+                        f"{symbol} h{horizon} origin {origin} ({kind}): {difference}"
+                    )
+                elif other[0] == "view":
+                    compared[kind].add((horizon, origin))
+                else:
+                    skipped_agreed += 1
 
     assert not disagreements, (
-        f"{len(disagreements)} (horizon, origin) pair(s) were handed a different view by a run "
-        f"that ends at t and a run that reads on to dev_end, so what a model sees at t depends "
-        f"on data after t; first: {disagreements[0]}"
+        f"{len(disagreements)} (horizon, origin) pair(s) were handed a different view, or a "
+        f"different skip, by a run that ends at t and a run that reads on to dev_end, so what a "
+        f"model sees at t depends on data after t; first: {disagreements[0]}"
     )
-    for kind, done in evaluated.items():
+    for kind, done in compared.items():
         for horizon in HORIZONS_UNDER_TEST:
             assert any(h == horizon for h, _ in done), (
-                f"{symbol} h{horizon}: no {kind} origin was evaluated and compared"
+                f"{symbol} h{horizon}: no {kind} origin was evaluated by both runs and compared"
             )
     assert _ledger_bytes() == ledgers, "the sweep wrote to a ledger"
 
 
-def test_the_origins_include_sessions_before_a_large_move() -> None:
-    """Evidence only: the trigger the plants needed is among the origins swept, not a filter.
+def test_every_largest_move_origin_is_followed_by_a_large_move() -> None:
+    """Evidence, not selection: the swept largest-move origins sit before a move over ``BIG_MOVE``.
 
-    Counts the swept ``largest_moves`` origins whose next session's return exceeds ``BIG_MOVE``.
-    The origins were chosen by ``cutoff_rules`` from the closes alone; this counts them after.
+    The origins were chosen from the log closes alone, by ``cutoff_rules``; this counts them
+    afterwards and asserts that **every** one is followed by a next-session return larger than
+    ``BIG_MOVE``, which is the trigger ``author4`` needed.
     """
     settings = real_panel.settings()
     calendar = get_calendar(settings)
-    total = 0
+    missing: list[str] = []
     swept = 0
     for symbol in settings.universe:
-        panel, _ = _loaded_copy(symbol, 1, settings.splits.dev_end)
+        panel, _ = _real_copy(symbol, 1)
         returns = wf.returns_through(panel, settings.splits.dev_end, calendar, symbol=symbol)
-        for origin in _cutoffs(symbol)["largest_moves"]:
-            if origin >= settings.splits.dev_end:
-                continue
+        for origin in _candidates(symbol)["largest_moves"]:
             swept += 1
             after = returns.get(nth_session_after(calendar, origin, 1))
-            if after is not None and abs(after) > BIG_MOVE:
-                total += 1
+            if after is None or not abs(after) > BIG_MOVE:
+                missing.append(f"{symbol} {origin}: next-session return {after!r}")
     assert swept > 0
-    assert total > 0, f"none of the {swept} swept largest-move origins precedes a move > {BIG_MOVE}"
+    assert not missing, f"largest-move origins with no move over {BIG_MOVE} after them: {missing}"
