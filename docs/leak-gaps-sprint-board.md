@@ -8,15 +8,15 @@ one starts.
 nearest existing test and saying why it did not fire. "Trigger absent" is fixed in the data, not
 with a new property.
 
-## Sprint LG-1: truncation at every stage · IN PROGRESS (branch `agent/leak-gap-checks`)
+## Sprint LG-1: truncation at every stage · ALL STORIES DONE, closing (branch `agent/leak-gap-checks`)
 
 | Story | Goal | Witness | Role | Depends on | Acceptance | State |
 |---|---|---|---|---|---|---|
 | LG-1.1 | Curate truncation: `curate_*(end=t)` equals the `dev_end` run up to `t`, each into its own scratch store | `blind1` | implementer | — | clean passes on real data; fails with `blind1` rebuilt; awkward cutoffs asserted present | done `bf9d0b3`, review fixes `7bfc95e` |
 | LG-1.2 | Load truncation: `load_exogenous` and `load_curated_panel` with `end=t` equal the `dev_end` read up to `t` | `blind2` | implementer | LG-1.1 (shared cutoff rules) | same as above, with `blind2` | done `81a0020`, review fixes `58c78fb` |
 | LG-1.3 | Targets: truncation of `build_targets`, plus an independent recount from bars of each `as_of` and value | `blind3` | implementer | LG-1.1 | same as above, with `blind3` | done `2d716c2`, review fixes `2e9b866`, `fb7b844` |
-| LG-1.4 | Isolated children get an empty temp folder, home and working directory, plus a write-audit hook | `author1` | implementer | — | clean passes; fails with `author1`; the hook refuses a planted stray write | done `6310c7a`, review fixes `a31d0f5`, Linux-safe probe `a66ed6e` (Linux CI pending) |
-| LG-1.5 | Model-input truncation through `load_for` with an earlier `dev_end`, comparing captured `TrainingView` values in isolated children | `author4`, `blind4` | implementer | LG-1.4 | clean passes; fails with each witness | todo |
+| LG-1.4 | Isolated children get an empty temp folder, home and working directory, plus a write-audit hook | `author1` | implementer | — | clean passes; fails with `author1`; the hook refuses a planted stray write | done `6310c7a`, review fixes `a31d0f5`, Linux-safe probe `a66ed6e` (Linux CI passed: 3,112 passed) |
+| LG-1.5 | Model-input truncation through `load_for` with an earlier `dev_end`, comparing captured `TrainingView` values in isolated children | `author4`, `blind4` | implementer | LG-1.4 | clean passes; fails with each witness | done `46fca01`; rejected in review (an in-process memo filled by run B hid a leak from run A), reworked `869aadc`, `b81e232`, `1a8a563`: run A in one guarded child that never reads at `dev_end` and writes nothing |
 
 ## Sprint LG-2: scoring and hard-coded dates · NOT STARTED
 
@@ -42,6 +42,16 @@ budget, LG-3.1 moves part of that faithfulness sweep to the exhaustive tier.
 
 After LG-1.3: `tests/test_targets_truncation.py` adds about 18 s, so the new files total about
 132 s of the 180 s budget. About 48 s is left for LG-1.4 to LG-2.2.
+
+After LG-1.5: LG-1.4 added little that could be measured. `tests/test_model_input_truncation.py`
+adds about 34-37 s (pytest's clock, load average 6-9), so the new files total about 170 s.
+About 10 s is left for LG-2.1 and LG-2.2, which should be cheap. If they are not, LG-3.1 moves
+work to the exhaustive tier.
+
+The design's wording for LG-1.5 said "isolated children". As built, run B stays in the parent
+under conftest's police, and run A runs in one child. That child reads the store only at
+`t < dev_end`, polices its own reads, and writes nothing. This is a deliberate, recorded exception
+to "a child never reads the store".
 
 ## Found along the way (not in a story yet)
 
