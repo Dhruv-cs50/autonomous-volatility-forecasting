@@ -347,6 +347,31 @@ def test_a_build_that_writes_a_file_is_refused_and_the_path_is_named(
     assert str(slate.tmp / stray_write_plant.STRAY_NAME) in finished.stderr
 
 
+# What ``--probe-events`` must run on every platform; ``chflags`` is added where ``os`` has it.
+PROBE_OPERATIONS = [
+    "open_w",
+    "open_a",
+    "open_x",
+    "mkdir",
+    "rmdir",
+    "rename",
+    "replace",
+    "unlink",
+    "symlink",
+    "link",
+    "truncate",
+    "chmod",
+    "utime",
+    "copyfile",
+    "sqlite3",
+    "subprocess",
+    "system",
+    "posix_spawn",
+    "fork",
+    "ctypes",
+]
+
+
 def test_the_hook_refuses_the_real_events_python_emits() -> None:
     """Run real operations in a child and check the hook refuses each, by Python's own names.
 
@@ -356,7 +381,8 @@ def test_the_hook_refuses_the_real_events_python_emits() -> None:
     finished, _ = _run_child("unused", "2024-06-03", "full", "--probe-events")
     assert finished.returncode == 0, finished.stderr
     report = json.loads(finished.stdout)
-    assert len(report) >= 20, "the probe stopped covering the operations it names"
+    expected = set(PROBE_OPERATIONS) | ({"chflags"} if hasattr(os, "chflags") else set())
+    assert set(report) == expected, "the probe skipped, or invented, an operation"
     assert [name for name, refused in report.items() if not refused] == []
 
 

@@ -165,6 +165,9 @@ def probe_events() -> dict[str, bool]:
     import sqlite3
     import subprocess
 
+    true = shutil.which("true")
+    if true is None:
+        raise SystemExit("the probe needs a 'true' executable on the default PATH")
     STATE["recorded"] = []  # nothing here may end the process, setup included
     with open("source", "w"):  # the later operations need a file to act on
         pass
@@ -182,15 +185,16 @@ def probe_events() -> dict[str, bool]:
         "truncate": lambda: os.truncate("source", 0),
         "chmod": lambda: os.chmod("source", 0o600),
         "utime": lambda: os.utime("source"),
-        "chflags": lambda: os.chflags("source", 0),
         "copyfile": lambda: shutil.copyfile("source", "copy"),
         "sqlite3": lambda: sqlite3.connect("db").close(),
-        "subprocess": lambda: subprocess.run(["true"], check=False),
-        "system": lambda: os.system("true"),
-        "posix_spawn": lambda: os.posix_spawn("/usr/bin/true", ["true"], {}),
+        "subprocess": lambda: subprocess.run([true], check=False),
+        "system": lambda: os.system(true),
+        "posix_spawn": lambda: os.posix_spawn(true, [true], {}),
         "fork": lambda: os.waitpid(pid, 0) if (pid := os.fork()) else os._exit(0),
-        "ctypes": lambda: ctypes.CDLL(None),
+        "ctypes": lambda: ctypes.CDLL(None),  # dlopen(NULL): the program itself, on any Unix
     }
+    if hasattr(os, "chflags"):  # BSD and macOS only
+        operations["chflags"] = lambda: os.chflags("source", 0)
     report: dict[str, bool] = {}
     for name, operation in operations.items():
         recorded: list[str] = []
