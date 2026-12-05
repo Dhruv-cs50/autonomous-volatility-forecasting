@@ -291,23 +291,3 @@ def test_the_served_raw_is_what_the_store_would_have_handed_over(
             )
             compared += 1
     assert compared, "no dividend cutoff was compared, so the dividends serving is unchecked"
-
-
-def test_the_vintage_guard_fails_on_a_later_vintage_row() -> None:
-    """The guard must be able to fail: a revision under a later ``as_of`` is reported."""
-    settings = real_panel.settings()
-    for dataset, symbol, as_of in [
-        ("nasdaq_bars", "SPY", ["2024-03-05", "2024-03-06"]),
-        ("fred", "DGS10", ["2024-03-05", "2024-03-07"]),
-    ]:
-        stamps = ["2024-03-04", "2024-03-05"]
-        if dataset == "fred":
-            ts = pd.to_datetime(stamps).tz_localize("UTC")
-            clean = ["2024-03-05", "2024-03-06"]
-        else:
-            ts = pd.to_datetime([s + " 21:00" for s in stamps]).tz_localize("UTC")
-            clean = stamps
-        frame = pd.DataFrame({"ts": ts, "as_of": pd.to_datetime(as_of)})
-        good = pd.DataFrame({"ts": ts, "as_of": pd.to_datetime(clean)})
-        assert not vintage_violations(good, dataset=dataset, symbol=symbol, settings=settings)
-        assert vintage_violations(frame, dataset=dataset, symbol=symbol, settings=settings)

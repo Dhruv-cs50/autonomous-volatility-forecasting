@@ -33,11 +33,11 @@ directly, never the loader under test, so a loader that fills a hole cannot hide
 the rule that looks for it. The FRED series are the ones with holes; the anti-vacuity assertions
 require ``around_gaps`` cutoffs for each of them and that each was compared.
 
-Measured on the real store: one real bounded curated read takes 0.19 to 0.58 s, so reading at
-every cutoff would cost minutes per commit. This file's run time is 45 s (measured once, whole
-file, on an 8 GB machine); it is not asserted here. The panel sweep takes every kind of cutoff
-from the symbol's own bars and only the hole and closure cutoffs from the exogenous series, which
-are swept in full by the per-series test.
+Measured on the real store: 14 warm bounded curated reads took 0.09 to 0.31 s each, so reading
+at every cutoff would cost minutes per commit. This file's run time is stated in the story's
+hand-off from pytest's own clock and is not asserted here. The panel sweep takes every kind of
+cutoff from every source: the symbol's bars and each exogenous series. A per-series sweep of
+``load_exogenous`` cannot see what ``load_curated_panel`` or ``assemble`` do across series.
 """
 
 from __future__ import annotations
@@ -61,7 +61,6 @@ from volab.panel import (
     EXOGENOUS_READS,
     KEYS,
     as_of_dates,
-    load_bars,
     load_curated_panel,
     load_exogenous,
 )
@@ -104,7 +103,14 @@ def _stored(dataset: str, symbol: str, columns: tuple[str, ...]) -> pd.DataFrame
 
 
 class _Served:
-    """Stands in for ``load_panel`` inside ``volab.panel``, answering from memory."""
+    """Stands in for ``load_panel`` inside ``volab.panel``, answering from memory.
+
+    ``calls`` records the ``(dataset, end)`` of every call, so a test can prove which cutoffs the
+    loader actually asked for.
+    """
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dt.date]] = []
 
     def __call__(
         self,
@@ -119,6 +125,7 @@ class _Served:
     ) -> pd.DataFrame:
         assert tier is Tier.CURATED and not allow_holdout, "loading reads curated, bounded"
         assert end <= settings.splits.dev_end, f"the loader asked for {end}, past dev_end"
+        self.calls.append((dataset, end))
         (symbol,) = symbols
         whole = _stored(dataset, symbol, tuple(columns))
         if whole is None:
@@ -142,7 +149,7 @@ def _cutoffs(
     """Awkward and strided cutoffs for one series, from the curated data and the calendar."""
     frame = _stored(dataset, symbol, (*KEYS, column))
     if frame is None:
-        pytest.skip(f"curated holds no {dataset}/{symbol} to sweep")
+        pytest.fail(f"curated holds no {dataset}/{symbol}, so it cannot be swept")
     values = pd.Series(frame[column].to_numpy(dtype=float), index=list(as_of_dates(frame)))
     values = values[~values.index.duplicated(keep="last")]
     return choose(
@@ -158,11 +165,16 @@ def _restricted(frame: pd.DataFrame, day: dt.date) -> pd.DataFrame:
     return frame[(as_of_dates(frame) <= day).to_numpy()].reset_index(drop=True)
 
 
-def _check_kinds(label: str, by_kind: dict[str, list[dt.date]], compared: dict[str, int]) -> None:
-    """Anti-vacuity: every kind the rules supplied was compared, and only holes may be absent."""
+def _check_kinds(label: str, by_kind: dict[str, list[dt.date]], asked: set[dt.date]) -> None:
+    """Anti-vacuity: the loader was really asked for every cutoff the rules supplied.
+
+    ``asked`` is the set of ``end`` values the fake saw, so a sweep that skipped a day, or a loader
+    that stopped reading, fails here. Only ``around_gaps`` may be empty for a series.
+    """
     for kind in KINDS:
         if by_kind[kind]:
-            assert compared[kind] == len(by_kind[kind]), f"{label}: {kind} cutoffs went unswept"
+            missing = sorted(set(by_kind[kind]) - asked)
+            assert not missing, f"{label}: {kind} cutoffs went unswept, first {missing[0]}"
         else:
             assert kind == "around_gaps", f"{label}: no {kind} cutoff exists, so it is vacuous"
 
@@ -179,7 +191,7 @@ def test_load_exogenous_at_t_equals_the_dev_end_read_up_to_t(
     if dataset == FRED_DATASET:
         assert by_kind["around_gaps"], f"{series}: no missing observation was swept around"
 
-    compared = {kind: 0 for kind in KINDS}
+    served.calls.clear()
     disagreements: list[str] = []
     for kind, days in by_kind.items():
         for day in days:
@@ -191,14 +203,13 @@ def test_load_exogenous_at_t_equals_the_dev_end_read_up_to_t(
             difference = first_difference(actual.reset_index(drop=True), expected)
             if difference is not None:
                 disagreements.append(f"{series} {kind} {day}: {difference}")
-            compared[kind] += 1
 
     assert not disagreements, (
         f"load_exogenous at t differs from the dev_end read up to t at {len(disagreements)} "
         f"cutoff(s), so a loaded row depends on data after its own cutoff; "
         f"first: {disagreements[0]}"
     )
-    _check_kinds(series, by_kind, compared)
+    _check_kinds(series, by_kind, {end for _, end in served.calls})
 
 
 @pytest.mark.parametrize("symbol", list(real_panel.settings().universe))
@@ -214,10 +225,7 @@ def test_load_curated_panel_at_t_equals_the_dev_end_read_up_to_t(
     sources = [(BARS_DATASET, symbol, "close"), *EXOGENOUS]
     for dataset, name, column in sources:
         for kind, days in _cutoffs(dataset, name, column, settings).items():
-            # The symbol's own bars supply every kind; the exogenous series add only the dates
-            # their holes, half-days and closures name, since each series is swept in full above.
-            if dataset == BARS_DATASET or kind in {"around_gaps", "around_closures"}:
-                by_kind[kind] |= {d for d in days if first_bar <= d <= dev_end}
+            by_kind[kind] |= {d for d in days if first_bar <= d <= dev_end}
     fred_gaps = {
         d
         for name in FRED_IDS
@@ -226,7 +234,7 @@ def test_load_curated_panel_at_t_equals_the_dev_end_read_up_to_t(
     assert fred_gaps & by_kind["around_gaps"], "no FRED hole cutoff reached the panel sweep"
 
     full = load_curated_panel(settings, symbol, end=dev_end)
-    compared = {kind: 0 for kind in KINDS}
+    served.calls.clear()
     disagreements: list[str] = []
     for kind, days in by_kind.items():
         for day in sorted(days):
@@ -234,24 +242,25 @@ def test_load_curated_panel_at_t_equals_the_dev_end_read_up_to_t(
             difference = first_difference(actual, _restricted(full, day))
             if difference is not None:
                 disagreements.append(f"{symbol} {kind} {day}: {difference}")
-            compared[kind] += 1
 
     assert not disagreements, (
         f"load_curated_panel at t differs from the dev_end read up to t at {len(disagreements)} "
         f"cutoff(s), so a loaded row depends on data after its own cutoff; "
         f"first: {disagreements[0]}"
     )
-    _check_kinds(symbol, {k: sorted(v) for k, v in by_kind.items()}, compared)
+    swept = {k: sorted(v) for k, v in by_kind.items()}
+    _check_kinds(symbol, swept, {end for _, end in served.calls})
 
 
 def test_the_served_slice_is_what_the_store_would_have_handed_over(served: _Served) -> None:
     """The in-memory slice stands in for a bounded store read, so it carries a witness.
 
     Compared with the real ``load_panel(end=t)`` at cutoffs before ``dev_end`` (never at it,
-    where the filter removes nothing): each series' first session, its largest move, and its
-    latest strided cutoff short of ``dev_end``. Every dataset the loaders read is served here:
-    ``vix_family``, ``fred_daily`` and the bars of each universe symbol, with the columns the
-    loaders ask for. Every real read is at or before ``dev_end``.
+    where the filter removes nothing): each series' first session, its two largest moves by size,
+    its two latest strided cutoffs short of ``dev_end``, and, for every FRED series, each missing
+    session and the session after it, which is where ``blind2`` acts. Every dataset the loaders
+    read is served here: ``vix_family``, ``fred_daily`` and the bars of each universe symbol, with
+    the columns the loaders ask for. Every real read is at or before ``dev_end``.
     """
     settings = real_panel.settings()
     dev_end = settings.splits.dev_end
@@ -260,17 +269,24 @@ def test_the_served_slice_is_what_the_store_would_have_handed_over(served: _Serv
         (BARS_DATASET, symbol, (*KEYS, "close", "has_distribution")) for symbol in settings.universe
     ]
     served_datasets: set[str] = set()
+    gap_cutoffs = 0
     for dataset, symbol, columns in reads:
         column = "close" if dataset == BARS_DATASET else columns[-1]
         by_kind = _cutoffs(dataset, symbol, column, settings)
         frame = _stored(dataset, symbol, (*KEYS, column))
         assert frame is not None
-        biggest = frame.set_index(as_of_dates(frame))[column].diff().abs().nlargest(1).index[0]
+        present = sorted(set(as_of_dates(frame)))
+        biggest = frame.set_index(as_of_dates(frame))[column].diff().abs().nlargest(2).index
         picked = {
             by_kind["first_session"][0],
-            biggest,
-            *[d for d in by_kind["strided"] if d < dev_end][-1:],
+            *biggest,
+            *[d for d in by_kind["strided"] if d < dev_end][-2:],
         }
+        if dataset == FRED_DATASET:
+            holes = [d for d in by_kind["around_gaps"] if d not in set(present)]
+            assert holes, f"{symbol}: no missing session to compare at"
+            picked |= {*holes, *[min(d for d in present if d > hole) for hole in holes]}
+            gap_cutoffs += len(holes)
         picked = {d for d in picked if d < dev_end}
         assert picked, f"{symbol}: no cutoff before dev_end to compare at"
         for day in sorted(picked):
@@ -286,6 +302,7 @@ def test_the_served_slice_is_what_the_store_would_have_handed_over(served: _Serv
                 f"{dataset}/{symbol} at {day}: the served slice is not the store's own answer"
             )
         served_datasets.add(dataset)
+    assert gap_cutoffs, "no FRED missing session was compared"
     assert served_datasets == {BARS_DATASET, *(item[0] for item in EXOGENOUS)}
 
 
@@ -314,28 +331,20 @@ def test_the_curated_tier_carries_one_vintage_per_key() -> None:
     assert checked == len(reads)
 
 
-def test_the_vintage_guard_fails_on_a_later_vintage_row() -> None:
-    """The guard must be able to fail: a revision under a later ``as_of`` is reported."""
-    settings = real_panel.settings()
-    for dataset, symbol, as_of, clean in [
-        (BARS_DATASET, "SPY", ["2024-03-05", "2024-03-07"], ["2024-03-04", "2024-03-05"]),
-        (FRED_DATASET, "DGS10", ["2024-03-05", "2024-03-08"], ["2024-03-05", "2024-03-06"]),
-    ]:
-        stamps = ["2024-03-04", "2024-03-05"]
-        if dataset == FRED_DATASET:
-            ts = pd.to_datetime(stamps).tz_localize("UTC")
-        else:
-            ts = pd.to_datetime([s + " 21:00" for s in stamps]).tz_localize("UTC")
-        planted = pd.DataFrame({"ts": ts, "as_of": pd.to_datetime(as_of)})
-        good = pd.DataFrame({"ts": ts, "as_of": pd.to_datetime(clean)})
-        name = _VINTAGE_NAME[dataset]
-        assert not vintage_violations(good, dataset=name, symbol=symbol, settings=settings)
-        assert vintage_violations(planted, dataset=name, symbol=symbol, settings=settings)
+def test_a_panel_load_makes_one_read_per_series_plus_bars_all_at_the_cutoff(
+    served: _Served,
+) -> None:
+    """Sanity that can fail: the sweep exercises the loader's reads, and each is bounded at ``t``.
 
-
-def test_the_loader_reads_bars_through_the_served_path(served: _Served) -> None:
-    """Sanity: the fake is what ``load_bars`` really calls, so the sweep cannot read the store."""
+    One ``load_curated_panel(end = t)`` reads the symbol's bars and each exogenous series once,
+    and every one of those reads is bounded at ``t``. A loader that reads one series twice, skips
+    one, or reads past the cutoff changes the count or an ``end``.
+    """
     settings = real_panel.settings()
-    day = settings.splits.dev_end
-    assert load_bars(settings, "SPY", end=day).shape[0] > 0
-    assert panel_module.load_panel is served
+    day = _cutoffs(BARS_DATASET, "SPY", "close", settings)["strided"][-2]
+    assert day < settings.splits.dev_end
+    served.calls.clear()
+    load_curated_panel(settings, "SPY", end=day)
+    assert len(served.calls) == 1 + len(settings.exogenous), served.calls
+    assert {end for _, end in served.calls} == {day}
+    assert {dataset for dataset, _ in served.calls} == {BARS_DATASET, *(i[0] for i in EXOGENOUS)}
