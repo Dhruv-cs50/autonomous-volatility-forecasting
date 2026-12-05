@@ -37,8 +37,13 @@ stages it must cover:
 
 1. **Curate** (raw to curated). `curate_bars`, `curate_vix` and `curate_fred` already take `end`
    and read raw through the policed, bounded `load_panel`, so no new raw read is needed. Run each
-   with `end = t` and with `end = dev_end`, each into its own scratch store, and compare the rows
-   up to `t`.
+   with `end = t` and with `end = dev_end`, and compare the rows up to `t`.
+   *As built (LG-1.1):* nothing is written to a scratch store. Each frame that `_write_partitions`
+   would write is captured instead. Raw is read once at `dev_end`, and each run for a cutoff is
+   served that frame cut to `as_of <= t`. A real bounded read takes about 0.23 s, so about 110
+   cutoffs × 10 series would have taken about 4 minutes on every commit. A separate test checks
+   at several cutoffs that serving matches the real `load_panel(end = t)`. A guard checks that
+   raw holds no revised vintage, which would make serving differ from the store.
 2. **Load** (curated to panel). `load_exogenous(end = t)` and `load_curated_panel(end = t)` must
    equal the `dev_end` read restricted to rows up to `t`.
 3. **Targets.** Two checks:
@@ -91,7 +96,9 @@ are cheap, so they should run on every cutoff if the measured cost allows.
 - The added per-commit tests should cost at most about 3 minutes on top of the suite's current 18
   minutes. Each story measures this.
 - Exhaustive tiers go in `tools/sweep_truncation.py` behind `--stage`, as the current
-  `--exhaustive` does.
+  `--exhaustive` does. *As built (LG-1.1):* the curate tier is a test switched on by an
+  environment variable (`VOLAB_CURATE_EXHAUSTIVE=1`), following `VOLAB_PIT_EXHAUSTIVE`'s house
+  style. LG-3.1 decides whether `--stage curate` wraps it.
 - The README is corrected on two points:
   - the sweep's default is SPY only;
   - a clean sweep says nothing about the stages before the panel is loaded.
