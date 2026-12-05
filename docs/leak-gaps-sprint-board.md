@@ -8,14 +8,14 @@ one starts.
 nearest existing test and saying why it did not fire. "Trigger absent" is fixed in the data, not
 with a new property.
 
-## Sprint LG-1: truncation at every stage · ALL STORIES DONE, closing (branch `agent/leak-gap-checks`)
+## Sprint LG-1: truncation at every stage · STORIES DONE; audited 2026-12-05; closes when CI on the head is green (branch `agent/leak-gap-checks`)
 
 | Story | Goal | Witness | Role | Depends on | Acceptance | State |
 |---|---|---|---|---|---|---|
 | LG-1.1 | Curate truncation: `curate_*(end=t)` equals the `dev_end` run up to `t`, each into its own scratch store | `blind1` | implementer | — | clean passes on real data; fails with `blind1` rebuilt; awkward cutoffs asserted present | done `bf9d0b3`, review fixes `7bfc95e` |
 | LG-1.2 | Load truncation: `load_exogenous` and `load_curated_panel` with `end=t` equal the `dev_end` read up to `t` | `blind2` | implementer | LG-1.1 (shared cutoff rules) | same as above, with `blind2` | done `81a0020`, review fixes `58c78fb` |
 | LG-1.3 | Targets: truncation of `build_targets`, plus an independent recount from bars of each `as_of` and value | `blind3` | implementer | LG-1.1 | same as above, with `blind3` | done `2d716c2`, review fixes `2e9b866`, `fb7b844` |
-| LG-1.4 | Isolated children get an empty temp folder, home and working directory, plus a write-audit hook | `author1` | implementer | — | clean passes; fails with `author1`; the hook refuses a planted stray write | done `6310c7a`, review fixes `a31d0f5`, Linux-safe probe `a66ed6e` (Linux CI passed: 3,112 passed) |
+| LG-1.4 | Isolated children get an empty temp folder, home and working directory, plus a write-audit hook | `author1` | implementer | — | clean passes; fails with `author1`; the hook refuses a planted stray write | done `6310c7a`, review fixes `a31d0f5`, Linux-safe probe `a66ed6e` (Linux CI passed on `6a49c1d`, which contains it: 3,112 passed) |
 | LG-1.5 | Model-input truncation through `load_for` with an earlier `dev_end`, comparing captured `TrainingView` values in isolated children | `author4`, `blind4` | implementer | LG-1.4 | clean passes; fails with each witness | done `46fca01`; rejected in review (an in-process memo filled by run B hid a leak from run A), reworked `869aadc`, `b81e232`, `1a8a563`: run A in one guarded child that never reads at `dev_end` and writes nothing |
 
 ## Sprint LG-2: scoring and hard-coded dates · NOT STARTED
@@ -43,7 +43,7 @@ budget, LG-3.1 moves part of that faithfulness sweep to the exhaustive tier.
 After LG-1.3: `tests/test_targets_truncation.py` adds about 18 s, so the new files total about
 132 s of the 180 s budget. About 48 s is left for LG-1.4 to LG-2.2.
 
-After LG-1.5: LG-1.4 added little that could be measured. `tests/test_model_input_truncation.py`
+After LG-1.5 (superseded by the audit's measurement above): LG-1.4 added little that could be measured. `tests/test_model_input_truncation.py`
 adds about 34-37 s (pytest's clock, load average 6-9), so the new files total about 170 s.
 About 10 s is left for LG-2.1 and LG-2.2, which should be cheap. If they are not, LG-3.1 moves
 work to the exhaustive tier.
@@ -52,6 +52,42 @@ The design's wording for LG-1.5 said "isolated children". As built, run B stays 
 under conftest's police, and run A runs in one child. That child reads the store only at
 `t < dev_end`, polices its own reads, and writes nothing. This is a deliberate, recorded exception
 to "a child never reads the store".
+
+## Sprint LG-1 audit (2026-12-05, delivery-auditor)
+
+All five stories match git:
+- the named commits exist and touch only `tests/` and `docs/`;
+- `src/` and `data/` are unchanged against `7bb7314`, and `data/holdout_access.jsonl` is absent;
+- all seven test files pass on clean code.
+
+The audit could not re-check the witness runs, because the plant patches are kept outside this
+branch's commits. The audit corrected four things:
+
+- **Time is over budget.** Measured one file at a time, at load average 6-7 (rising to 29 at
+  the end):
+
+  | File | pytest's clock |
+  |---|---|
+  | curate | 31.9 s |
+  | cutoff rules | 0.2 s |
+  | vintage rules | 1.7 s |
+  | load | 81.5 s |
+  | targets | 17.4 s |
+  | process isolation | 10.0 s |
+  | model input | 48.1 s |
+
+  That is about 191 s, over the 180 s budget. The earlier running totals (114 s, 132 s, 170 s)
+  were taken under different load and understated it. LG-3.1's move of work to the exhaustive
+  tier is therefore required, not conditional. The first candidates are the load file's
+  faithfulness sweep and the model-input horizons 5 and 66.
+- **The CI claim for LG-1.4 named the wrong commit.** It now names `6a49c1d`, the commit that
+  carried that run.
+- **A CI run failed and the board did not record it.** The run on `d8450fd` (a board-only
+  commit, run `47469787627`) failed inside pytest. GitHub reported "The hosted runner lost
+  communication with the server" after about an hour; a normal run takes about 16 minutes. Every
+  step before pytest passed, and the next two runs, with the same tests, passed. The cause is
+  unverified; runner memory starvation is possible. Watch CI durations.
+- **Design-doc "As built" notes** were missing for LG-1.2, LG-1.3 and LG-1.5. They are added.
 
 ## Found along the way (not in a story yet)
 

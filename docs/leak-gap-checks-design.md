@@ -46,12 +46,26 @@ stages it must cover:
    raw holds no revised vintage, which would make serving differ from the store.
 2. **Load** (curated to panel). `load_exogenous(end = t)` and `load_curated_panel(end = t)` must
    equal the `dev_end` read restricted to rows up to `t`.
+   *As built (LG-1.2):* as in LG-1.1, the curated tier is read once at `dev_end` and served
+   from memory, by replacing the `load_panel` that `volab.panel` uses.
+   - A faithfulness test compares the served data with real bounded reads. It uses cutoffs
+     before `dev_end`, including every FRED gap.
+   - A vintage guard that can fail checks for revised rows.
+   - The panel sweep takes every cutoff kind from every source.
 3. **Targets.** Two checks:
    - `build_targets` on returns cut at `t` must give the same rows, for every row whose `as_of` is
      at most `t`.
    - An independent recount: each target's `as_of` must be the date of the h-th bar after its
      base session, counted from the bars and not from the calendar, and its value must be the
      sum over exactly those bars.
+   *As built (LG-1.3):*
+   - The truncation side cuts the **bars** and re-derives returns through `_target_panel`, so the
+     step from prices to returns is covered too.
+   - The recount computes log returns from closes itself and checks adjacency against the
+     calendar's session list. It does not use `nth_session_after`.
+   - Values are compared at a relative tolerance of 1e-9 with no absolute floor. This absorbs a
+     measured rounding dependence of about 1e-12 on later returns in `forward_rv_proxy`, which is
+     recorded on the board.
 4. **Model inputs.** For an origin `t`, run the pipeline through `load_for` twice:
    - once with a copy of `Settings` whose `dev_end` is `t`;
    - once as normal.
@@ -62,6 +76,16 @@ stages it must cover:
    - The copy may only move `dev_end` earlier. The check asserts that `t` is at most the real
      `dev_end`.
    - `load_for` gains no `end` parameter. Its docstring explains why it has none.
+   *As built (LG-1.5):* an in-process version was rejected in review, because a memo filled by
+   the `dev_end` run hid a leak from the run at `t`.
+   - Run B (`dev_end`) stays in the pytest process, under conftest's police.
+   - Run A runs in **one isolated child** that starts before any parent read at `dev_end`. It
+     reads the store only at `t < dev_end` and polices its own reads (no unlock key, no
+     `allow_holdout`, no `end` past `t`). It writes nothing (LG-1.4's hook is armed) and
+     returns its views as a pickle on stdout.
+   - This is a deliberate, recorded exception to "a child never reads the store".
+   - A cache left on disk by an *earlier* process at a fixed path remains LG-1.4's recorded
+     limit.
 5. **On-disk state.** Each build in a truncation check runs in its own process with an empty temp
    folder, home and working directory, and an environment limited to an allow-list.
    - An audit hook (`sys.addaudithook`) in that process refuses any file opened for writing
