@@ -13,8 +13,8 @@ with a new property.
 | Story | Goal | Witness | Role | Depends on | Acceptance | State |
 |---|---|---|---|---|---|---|
 | LG-1.1 | Curate truncation: `curate_*(end=t)` equals the `dev_end` run up to `t`, each into its own scratch store | `blind1` | implementer | — | clean passes on real data; fails with `blind1` rebuilt; awkward cutoffs asserted present | done `bf9d0b3`, review fixes `7bfc95e` |
-| LG-1.2 | Load truncation: `load_exogenous` and `load_curated_panel` with `end=t` equal the `dev_end` read up to `t` | `blind2` | implementer | LG-1.1 (shared cutoff rules) | same as above, with `blind2` | in progress |
-| LG-1.3 | Targets: truncation of `build_targets`, plus an independent recount from bars of each `as_of` and value | `blind3` | implementer | LG-1.1 | same as above, with `blind3` | todo |
+| LG-1.2 | Load truncation: `load_exogenous` and `load_curated_panel` with `end=t` equal the `dev_end` read up to `t` | `blind2` | implementer | LG-1.1 (shared cutoff rules) | same as above, with `blind2` | done `81a0020`, review fixes `58c78fb` |
+| LG-1.3 | Targets: truncation of `build_targets`, plus an independent recount from bars of each `as_of` and value | `blind3` | implementer | LG-1.1 | same as above, with `blind3` | in progress |
 | LG-1.4 | Isolated children get an empty temp folder, home and working directory, plus a write-audit hook | `author1` | implementer | — | clean passes; fails with `author1`; the hook refuses a planted stray write | todo |
 | LG-1.5 | Model-input truncation through `load_for` with an earlier `dev_end`, comparing captured `TrainingView` values in isolated children | `author4`, `blind4` | implementer | LG-1.4 | clean passes; fails with each witness | todo |
 
@@ -31,6 +31,14 @@ with a new property.
 |---|---|---|---|---|---|
 | LG-3.1 | `sweep_truncation.py --stage {curate,load,targets,views}` exhaustive tiers; README corrections; decisions R234 onwards | implementer | LG-1, LG-2 | each tier prints a count; README states SPY-only default and pre-load blind spot | todo |
 | LG-3.2 | Acceptance: whole suite clean with measured time delta; each witness rescored; a variant per check written after it exists, by an author who has not read it | controller + delivery-auditor | LG-3.1 | results recorded as confirmation, not as a detection rate | todo |
+
+## Per-commit time budget
+
+The design allows about 3 minutes of added per-commit time in total. After LG-1.1 and LG-1.2, the
+four new test files take 114 s (pytest's clock, measured 2026-12-04 on the 8 GB machine, under
+memory pressure). `tests/test_load_truncation.py` accounts for about 95 s, of which its
+faithfulness test, with real reads at every FRED gap, is about 55 s. If later stories exceed the
+budget, LG-3.1 moves part of that faithfulness sweep to the exhaustive tier.
 
 ## Found along the way (not in a story yet)
 
