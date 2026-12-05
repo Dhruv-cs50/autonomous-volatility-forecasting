@@ -28,7 +28,8 @@ The value is compared with relative tolerance 1e-9 (``REL_TOL``, absolute tolera
 AFTER its base. Measured on the three symbols' real returns: against ``math.fsum`` the rolling sum
 is off by up to 6.8e-13 relative, and a build on a panel with its last rows cut differs from the
 full build by up to 1.1e-12 relative over the swept cutoffs (dropping the first 50 rows
-changed no value; dropping the last 50 changed between 1 and 130 of 2262 values by horizon). 1e-9 absorbs that. A one-session slip
+changed no value; dropping the last 50 changed between 1 and 130 of 2262 values by horizon).
+1e-9 absorbs that. A one-session slip
 changes a window sum by at least 1e-6 relative on most rows for h >= 2 (minimum 7e-9 for QQQ h22),
 but not on every row (IWM h5 has one row at 0, h1 has two or three rows per symbol below 1e-9), so
 the slip is caught because it fails on most rows, not on each one.
