@@ -39,13 +39,25 @@ than raises because a raised error can be swallowed by a broad ``except`` in the
 The guard sees reads that go through ``load_panel``, the only reader in ``volab.store``; a reader
 that bypassed it would not be seen, which is the same limit the conftest police has.
 
-**What crosses the boundary, and how.** The child writes a pickle, ``views.pkl``, into its own
-fresh working directory and the parent reads it before the directory is removed. The LG-1.4 write
-hook is NOT installed here: a result has to be written somewhere, and this child's job is not to
-prove it writes nothing (``evaluate`` writes no ledger; the parent checks the ledgers are
-byte-identical after the sweep).
+**What crosses the boundary, and how.** The child writes the results as a pickle on **stdout**,
+and the parent reads ``finished.stdout`` as bytes. The child therefore writes nothing, and the
+LG-1.4 write hook (``isolated_build.forbid_writes``) is installed in it: any file opened for
+writing, and the other events that hook names, end the process with ``EXIT_REFUSED``.
 
-``--probe-past`` exists for the guard's own test: it reads one day past ``t`` and must be refused.
+**What this does and does not cover, precisely.**
+
+* A cache **in memory** that ignores ``end`` (``blind4``'s fence computed once per
+  ``(symbol, horizon)``): caught, because run A shares no process with run B and never reads at
+  ``dev_end``, so A is computed from data up to ``t`` and B from data up to ``dev_end``.
+* A cache **file written during the run** at a fixed path: caught, because the child cannot write
+  it (the hook ends it) and the parent starts the child before it loads anything at ``dev_end``,
+  so the parent cannot have filled the file first. The parent asserts that order.
+* A cache **left on disk by an earlier process** at a fixed or package-relative path, then read
+  by both runs: **not** caught. That is the limit LG-1.4 recorded: reads are allowed.
+* The hook is blind to writes made inside C extensions (see ``isolated_build``'s docstring).
+
+``--probe-past`` and ``--probe-write`` exist for the guards' own tests: a read one day past ``t``
+and a file opened for writing must each end the process with ``EXIT_REFUSED``.
 """
 
 from __future__ import annotations
@@ -58,6 +70,7 @@ import json
 import os
 import pickle
 import sys
+import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -67,7 +80,6 @@ from unittest import mock
 # Exit code of a child the guard ended. Distinct from 1, an ordinary Python failure.
 EXIT_REFUSED = 86
 UNLOCK_VARIABLE = "VOLAB_HOLDOUT_UNLOCK"
-OUTPUT = "views.pkl"
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -81,6 +93,25 @@ if __name__ == "__main__" and UNLOCK_VARIABLE in os.environ:
     )
     os._exit(EXIT_REFUSED)
 
+# The first ``gettempdir()`` in a process writes a probe file, so it is made before the hook goes
+# in, as ``isolated_build`` does. The hook is ``isolated_build.forbid_writes``, armed through a
+# trampoline: importing ``isolated_build`` imports the engine, and the hook has to be registered
+# (``sys.addaudithook`` cannot be undone) before that import to be the first one in the process,
+# but it can only be *named* after it. It is armed (``ARMED``) straight after the imports, before
+# ``load_settings`` and before any read; nothing the imports do writes, because of ``-B``.
+ARMED: list[Any] = [None]
+
+
+def _trampoline(event: str, args: tuple[Any, ...]) -> None:
+    if ARMED[0] is not None:
+        ARMED[0](event, args)
+
+
+if __name__ == "__main__":
+    tempfile.gettempdir()
+    sys.addaudithook(_trampoline)
+
+import isolated_build  # noqa: E402
 import pandas as pd  # noqa: E402
 
 import volab.panel as panel_module  # noqa: E402
@@ -88,6 +119,9 @@ import volab.walkforward as wf  # noqa: E402
 from volab.config import Settings, load_settings  # noqa: E402
 from volab.models.base import UNRESTRICTED, Cohort, Domain, Forecast, TrainingView  # noqa: E402
 from volab.sessions import get_calendar  # noqa: E402
+
+if __name__ == "__main__":
+    ARMED[0] = isolated_build.forbid_writes
 
 # What one origin came to: the one view the contestant saw, or the skip ``evaluate`` wrote.
 Outcome = tuple[str, Any]
@@ -204,7 +238,11 @@ def refusal(end: object, allow_holdout: bool, limit: dt.date | None) -> str | No
         return "the read sets allow_holdout"
     if limit is None:
         return f"a read to end={end} before any origin was set"
-    if not isinstance(end, dt.date) or end > limit:
+    if type(end) is not dt.date:
+        # A ``pd.Timestamp`` is a ``datetime.date`` that cannot be compared with one, so it would
+        # raise ``TypeError`` instead of being refused; no read in this sweep passes one.
+        return f"a read to end={end!r}, which is not a plain date"
+    if end > limit:
         return f"a read to end={end}, later than the origin t={limit}"
     return None
 
@@ -250,6 +288,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--horizons", required=True, help="comma-separated horizons")
     parser.add_argument("--minimum-training", type=int, required=True)
     parser.add_argument(
+        "--probe-write", action="store_true", help="open a file for writing, then stop"
+    )
+    parser.add_argument(
         "--probe-past", action="store_true", help="read one day past the first origin, then stop"
     )
     arguments = parser.parse_args(argv)
@@ -259,6 +300,11 @@ def main(argv: list[str] | None = None) -> int:
         for symbol, days in json.loads(arguments.plan).items()
     }
     every_origin = sorted({day for days in plan.values() for day in days})
+
+    if arguments.probe_write:
+        open("stray.txt", "w").close()
+        print("the probe wrote a file and was not stopped")
+        return 1
 
     real = load_settings()
     install_guard()
@@ -292,8 +338,8 @@ def main(argv: list[str] | None = None) -> int:
                         minimum_training=arguments.minimum_training,
                         settings=real,
                     )
-    with open(OUTPUT, "wb") as handle:
-        pickle.dump(results, handle)
+    pickle.dump(results, sys.stdout.buffer)
+    sys.stdout.buffer.flush()
     return 0
 
 

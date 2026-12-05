@@ -47,10 +47,16 @@ policed by conftest.
 because conftest's police does not exist in a child. The child installs its own guard before any
 read: ``VOLAB_HOLDOUT_UNLOCK`` must be absent from its environment, and every ``load_panel`` it
 can reach is wrapped to refuse ``allow_holdout`` and any ``end`` later than the origin it is
-working on. ``test_the_child_refuses_a_read_past_t`` proves the guard can fail. The child's
-results come back as a pickle in its own working directory (the LG-1.4 write hook is not
-installed there; see ``isolated_views``'s docstring). The in-process ``load_for`` for A is gone;
-the parent never loads data at ``t``.
+working on. ``test_the_child_refuses_a_read_past_t`` proves the guard can fail. The child returns
+its results as a pickle on stdout and writes nothing: the LG-1.4 write hook is installed in it.
+
+**What is and is not covered.** An in-memory memo that ignores ``end`` is caught: A shares no
+process with B and never reads at ``dev_end``. A cache file written during the run at a fixed
+path is caught: the child cannot write it (the hook ends the process), and the child starts
+before the parent loads anything at ``dev_end`` (``_run_a`` runs first, and ``_real`` asserts
+it), so the parent cannot have filled the file for it. A cache left on disk by an *earlier*
+process at a fixed path, read by both runs, is **not** caught; that is the limit LG-1.4 recorded
+(reads are allowed). ``isolated_views``'s docstring has the same account.
 
 **Reads are memoized, and only duplicates are removed.** In each process ``load_exogenous`` and
 ``load_bars`` are wrapped (``isolated_views.memoized_reads``) so an identical call (same dataset,
@@ -86,7 +92,6 @@ import real_panel
 from cutoff_rules import choose
 from isolated_views import (
     EXIT_REFUSED,
-    OUTPUT,
     UNLOCK_VARIABLE,
     Outcome,
     capture_at,
@@ -99,10 +104,12 @@ import volab.store as store
 import volab.walkforward as wf
 from volab.compare.sink import COMPARISON_LEDGER
 from volab.errors import DatasetNotFound
+from volab.features.targets import target_column, targets_dataset
 from volab.identity import first_difference
 from volab.ingest.curate import BARS_DATASET
 from volab.models.base import TrainingView
 from volab.panel import KEYS
+from volab.paths import Tier
 from volab.sessions import get_calendar, nth_session_after
 
 HORIZONS_UNDER_TEST = (1, 5, 22, 66)
@@ -119,6 +126,8 @@ LEDGERS = (wf.TRIAL_LEDGER, COMPARISON_LEDGER, Path("data") / "holdout_access.js
 def _real(symbol: str, horizon: int) -> tuple[pd.DataFrame, pd.DataFrame]:
     """``load_for`` with the real settings (reads at ``dev_end``); read once per process."""
     settings = real_panel.settings()
+    # Run A must be finished first: the child may share no on-disk state a parent read has filled.
+    assert _run_a.cache_info().currsize > 0, "the parent read at dev_end before run A had finished"
     try:
         with memoized_reads():
             return wf.load_for(settings, symbol, horizon)
@@ -151,6 +160,27 @@ def _closes(symbol: str) -> pd.Series:
         pytest.fail(f"curated holds no bars for {symbol}")
     days = [pd.Timestamp(value).date() for value in frame["as_of"]]
     return pd.Series(frame["close"].to_numpy(dtype=float), index=days)
+
+
+@functools.cache
+def _first_target(symbol: str, horizon: int) -> dt.date:
+    """The first ``as_of`` of the targets dataset, read through ``store.load_panel`` itself.
+
+    Not through ``load_for``: this runs before the child, and ``load_for`` at ``dev_end`` must not.
+    """
+    settings = real_panel.settings()
+    try:
+        frame = store.load_panel(
+            targets_dataset(horizon),
+            end=settings.splits.dev_end,
+            symbols=[symbol],
+            columns=(*KEYS, target_column(horizon)),
+            tier=Tier.FEATURES,
+            settings=settings,
+        )
+    except DatasetNotFound:
+        pytest.fail(f"the store holds no h{horizon} targets for {symbol}")
+    return min(pd.Timestamp(value).date() for value in frame["as_of"])
 
 
 def _cutoffs(symbol: str) -> dict[str, list[dt.date]]:
@@ -322,9 +352,7 @@ def _swept(symbol: str) -> dict[str, list[dt.date]]:
     A load at an origin before the first target of the longest horizon has no rows to return and
     raises ``DatasetNotFound`` in either run: that is the store's contract, not a view to compare.
     """
-    first_target = min(
-        pd.Timestamp(value).date() for value in _real(symbol, max(HORIZONS_UNDER_TEST))[1]["as_of"]
-    )
+    first_target = _first_target(symbol, max(HORIZONS_UNDER_TEST))
     swept = {
         kind: [d for d in days if d >= first_target] for kind, days in _candidates(symbol).items()
     }
@@ -362,21 +390,21 @@ def _run_a() -> dict[tuple[str, int, dt.date], Outcome]:
 
     Cached, so the first symbol's test pays for it and the others read the result.
     """
+    assert not _real.cache_info().currsize, "a parent read at dev_end came before run A started"
     plan = {symbol: _origins(symbol) for symbol in real_panel.settings().universe}
     with _clean_slate() as (slate, environment):
         finished = subprocess.run(
             _child_command(plan, HORIZONS_UNDER_TEST),
             capture_output=True,
-            text=True,
             check=False,
             cwd=slate.cwd,
             env=environment,
         )
         assert finished.returncode == 0, (
-            f"the isolated run A failed ({finished.returncode}):\n{finished.stderr}"
+            f"the isolated run A failed ({finished.returncode}):\n"
+            f"{finished.stderr.decode(errors='replace')}"
         )
-        with open(slate.cwd / OUTPUT, "rb") as handle:
-            outcomes: dict[tuple[str, int, dt.date], Outcome] = pickle.load(handle)
+    outcomes: dict[tuple[str, int, dt.date], Outcome] = pickle.loads(finished.stdout)
     return outcomes
 
 
@@ -395,9 +423,21 @@ def test_the_child_refuses_a_read_past_t() -> None:
     later = origin + dt.timedelta(days=1)
     assert finished.returncode == EXIT_REFUSED, (finished.returncode, finished.stderr)
     assert f"end={later}" in finished.stderr, finished.stderr
-    assert (
-        not (slate.cwd / OUTPUT).exists() or True
-    )  # the slate is gone; the exit code is the proof
+
+
+def test_the_child_refuses_to_write_a_file() -> None:
+    """The LG-1.4 write hook is armed in the child: opening a file for writing ends it."""
+    with _clean_slate() as (slate, environment):
+        finished = subprocess.run(
+            _child_command({"SPY": [dt.date(2020, 3, 13)]}, (1,), "--probe-write"),
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=slate.cwd,
+            env=environment,
+        )
+    assert finished.returncode == EXIT_REFUSED, (finished.returncode, finished.stderr)
+    assert "must not write" in finished.stderr
 
 
 def test_the_child_refuses_to_start_with_the_holdout_key_in_its_environment() -> None:
@@ -426,6 +466,7 @@ def test_the_guard_refuses_what_it_is_meant_to() -> None:
     assert "allow_holdout" in (refusal(day, True, day) or "")
     assert "before any origin" in (refusal(day, False, None) or "")
     assert refusal(None, False, day) is not None
+    assert "plain date" in (refusal(pd.Timestamp(day), False, day) or "")
 
 
 # ---------------------------------------------------------------------------
@@ -442,6 +483,7 @@ def _ledger_bytes() -> tuple[bytes | None, ...]:
 def test_the_views_at_t_equal_the_views_from_a_run_whose_dev_end_is_t(symbol: str) -> None:
     settings = real_panel.settings()
     ledgers = _ledger_bytes()
+    isolated_all = _run_a()  # first: the child starts before any parent read at dev_end
     by_kind = _swept(symbol)
     origins = _origins(symbol)
 
@@ -460,7 +502,7 @@ def test_the_views_at_t_equal_the_views_from_a_run_whose_dev_end_is_t(symbol: st
             )
     isolated = {
         (horizon, origin): outcome
-        for (name, horizon, origin), outcome in _run_a().items()
+        for (name, horizon, origin), outcome in isolated_all.items()
         if name == symbol
     }
     assert set(isolated) == set(reference), f"{symbol}: the child answered a different set"
@@ -502,6 +544,7 @@ def test_every_largest_move_origin_is_followed_by_a_large_move() -> None:
     afterwards and asserts that **every** one is followed by a next-session return larger than
     ``BIG_MOVE``, which is the trigger ``author4`` needed.
     """
+    _run_a()  # the child goes before any parent read at dev_end
     settings = real_panel.settings()
     calendar = get_calendar(settings)
     missing: list[str] = []
