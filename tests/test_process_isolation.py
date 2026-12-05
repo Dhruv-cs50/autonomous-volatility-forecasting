@@ -39,12 +39,19 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 import subprocess
 import sys
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
+import isolated_build
 import memo_plant
 import pytest
+import stray_write_plant
 from test_truncation_equivalence import Synthetic, _synthetic, informative_cutoffs
 
 import volab.features.build as build_module
@@ -70,25 +77,69 @@ def _cutoffs(synthetic: Synthetic) -> list[dt.date]:
     return [informative[step * (index + 1)] for index in range(CUTOFF_COUNT)]
 
 
+@dataclass(frozen=True)
+class Slate:
+    """The clean directories one child gets. Never shared between two children."""
+
+    root: Path
+    cwd: Path
+    tmp: Path
+    home: Path
+    cache: Path
+
+
+# Parent variables a child is given, besides the directory variables set below. Found by trying:
+# with none at all the child starts, reads the panel and builds the same table, so the list is
+# empty. It stays a tuple of names so a future need is added here, visibly.
+ALLOWED_PARENT_ENVIRONMENT: tuple[str, ...] = ()
+
+
+@contextmanager
+def _clean_slate() -> Iterator[tuple[Slate, dict[str, str]]]:
+    """A new empty working directory, temp directory, home and cache, and the environment for them.
+
+    Removed afterwards, so a stray file left by one child cannot be read by the next even if the
+    hook failed to stop it. Resolved, because the temp directory is a symlink on macOS and the
+    child reports resolved paths.
+    """
+    with tempfile.TemporaryDirectory(prefix="volab-child-") as raw:
+        root = Path(raw).resolve()
+        slate = Slate(*(root / name for name in ("", "cwd", "tmp", "home", "cache")))
+        for directory in (slate.cwd, slate.tmp, slate.home, slate.cache):
+            directory.mkdir()
+        environment = {name: os.environ[name] for name in ALLOWED_PARENT_ENVIRONMENT}
+        environment.update(
+            TMPDIR=str(slate.tmp),
+            HOME=str(slate.home),
+            XDG_CACHE_HOME=str(slate.cache),
+            PYTHONDONTWRITEBYTECODE="1",
+        )
+        yield slate, environment
+
+
+def _run_child(*arguments: str) -> tuple[subprocess.CompletedProcess[str], Slate]:
+    """The child, from a clean slate. ``-W error`` because pytest's filters do not reach it.
+
+    ``-B`` and ``PYTHONDONTWRITEBYTECODE`` keep the child from writing ``.pyc`` files, which the
+    child's write-audit hook would otherwise refuse.
+    """
+    with _clean_slate() as (slate, environment):
+        finished = subprocess.run(
+            [sys.executable, "-B", "-W", "error", str(CHILD), *arguments],
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=slate.cwd,
+            env=environment,
+        )
+    return finished, slate
+
+
 def _build_in_a_child(
     panel_path: Path, cutoff: dt.date, side: str, plant: str
 ) -> dict[str, object]:
-    """One build, in a process of its own. ``-W error`` because pytest's filters do not reach it."""
-    finished = subprocess.run(
-        [
-            sys.executable,
-            "-W",
-            "error",
-            str(CHILD),
-            str(panel_path),
-            cutoff.isoformat(),
-            side,
-            f"--plant={plant}",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    """One build, in a process of its own, from a clean slate of its own."""
+    finished, _ = _run_child(str(panel_path), cutoff.isoformat(), side, f"--plant={plant}")
     assert finished.returncode == 0, (
         f"the isolated build failed for {side} at {cutoff}:\n{finished.stderr}"
     )
@@ -238,3 +289,89 @@ def test_a_memo_on_the_calendar_defeats_a_package_scoped_ast_ban() -> None:
     assert isinstance(build_module.IV_SERIES, dict)
     assert isinstance(build_module.FRED_SERIES, dict)
     assert isinstance(HAR_WINDOWS, dict)
+
+
+def test_a_child_starts_from_a_clean_slate(
+    panel_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The child's directories are the fresh ones, and the parent's environment does not leak in."""
+    monkeypatch.setenv("VOLAB_PARENT_ONLY", "leaked")
+    reports = []
+    for _ in range(2):
+        finished, slate = _run_child(str(panel_file), "2024-06-03", "full", "--probe")
+        assert finished.returncode == 0, finished.stderr
+        reports.append((json.loads(finished.stdout), slate))
+
+    for report, slate in reports:
+        assert report["cwd"] == str(slate.cwd)
+        assert report["tmp"] == str(slate.tmp)
+        assert report["home"] == str(slate.home)
+        environment = report["environment"]
+        assert environment["XDG_CACHE_HOME"] == str(slate.cache)
+        assert "VOLAB_PARENT_ONLY" not in environment
+        assert set(environment) <= {
+            "TMPDIR",
+            "HOME",
+            "XDG_CACHE_HOME",
+            "PYTHONDONTWRITEBYTECODE",
+            "LC_CTYPE",  # seen in the child's environment although the parent did not pass it
+            "__CF_USER_TEXT_ENCODING",  # likewise (macOS)
+        }
+    assert reports[0][1].root != reports[1][1].root, "two children shared a directory"
+
+
+def test_a_build_that_writes_a_file_is_refused_and_the_path_is_named(
+    synthetic: Synthetic, panel_file: Path
+) -> None:
+    """The red case for the hook: it can fail, and the failure says which file.
+
+    ``--plant=stray`` writes a file into the child's temp directory in the middle of the build,
+    which is exactly what a hidden on-disk cache does. The child must exit non-zero, and the
+    parent must be able to read the path from what the child printed.
+    """
+    cutoff = _cutoffs(synthetic)[0]
+    finished, slate = _run_child(str(panel_file), cutoff.isoformat(), "full", "--plant=stray")
+    assert finished.returncode != 0, "a build that wrote a file was allowed to finish"
+    assert "must not write to disk" in finished.stderr
+    assert str(slate.tmp / stray_write_plant.STRAY_NAME) in finished.stderr
+
+
+@pytest.mark.parametrize(
+    ("event", "args"),
+    [
+        ("open", ("/x/f", "w", 0)),
+        ("open", ("/x/f", "a", 0)),
+        ("open", ("/x/f", "r+", 0)),
+        ("open", ("/x/f", None, os.O_WRONLY)),
+        ("open", ("/x/f", None, os.O_RDONLY | os.O_CREAT)),
+        ("os.mkdir", ("/x/d", 511, -1)),
+        ("os.rename", ("/x/a", "/x/b", -1, -1)),
+        ("os.remove", ("/x/f", -1)),
+        ("os.rmdir", ("/x/d", -1)),
+        ("os.symlink", ("/x/a", "/x/b", -1)),
+        ("os.truncate", ("/x/f", 0)),
+        ("shutil.copyfile", ("/x/a", "/x/b")),
+    ],
+)
+def test_the_audit_hook_refuses_each_kind_of_write(event: str, args: tuple[object, ...]) -> None:
+    reason = isolated_build.write_refusal(event, args)
+    assert reason is not None and "/x/" in reason
+    with pytest.raises(RuntimeError, match="must not write to disk"):
+        isolated_build.forbid_writes(event, args)
+
+
+@pytest.mark.parametrize(
+    ("event", "args"),
+    [
+        ("open", ("/x/f", "r", 0)),
+        ("open", ("/x/f", "rb", 0)),
+        ("open", ("/x/f", None, os.O_RDONLY)),
+        ("open", (7, "r", 0)),
+        ("os.listdir", ("/x",)),
+        ("import", ("json", None, None, None, None)),
+    ],
+)
+def test_the_audit_hook_allows_reads_and_everything_else(
+    event: str, args: tuple[object, ...]
+) -> None:
+    assert isolated_build.write_refusal(event, args) is None
