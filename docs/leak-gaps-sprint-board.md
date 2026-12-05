@@ -15,7 +15,7 @@ with a new property.
 | LG-1.1 | Curate truncation: `curate_*(end=t)` equals the `dev_end` run up to `t`, each into its own scratch store | `blind1` | implementer | — | clean passes on real data; fails with `blind1` rebuilt; awkward cutoffs asserted present | done `bf9d0b3`, review fixes `7bfc95e` |
 | LG-1.2 | Load truncation: `load_exogenous` and `load_curated_panel` with `end=t` equal the `dev_end` read up to `t` | `blind2` | implementer | LG-1.1 (shared cutoff rules) | same as above, with `blind2` | done `81a0020`, review fixes `58c78fb` |
 | LG-1.3 | Targets: truncation of `build_targets`, plus an independent recount from bars of each `as_of` and value | `blind3` | implementer | LG-1.1 | same as above, with `blind3` | done `2d716c2`, review fixes `2e9b866`, `fb7b844` |
-| LG-1.4 | Isolated children get an empty temp folder, home and working directory, plus a write-audit hook | `author1` | implementer | — | clean passes; fails with `author1`; the hook refuses a planted stray write | in progress |
+| LG-1.4 | Isolated children get an empty temp folder, home and working directory, plus a write-audit hook | `author1` | implementer | — | clean passes; fails with `author1`; the hook refuses a planted stray write | done `6310c7a`, review fixes `a31d0f5`, Linux-safe probe `a66ed6e` (Linux CI pending) |
 | LG-1.5 | Model-input truncation through `load_for` with an earlier `dev_end`, comparing captured `TrainingView` values in isolated children | `author4`, `blind4` | implementer | LG-1.4 | clean passes; fails with each witness | todo |
 
 ## Sprint LG-2: scoring and hard-coded dates · NOT STARTED

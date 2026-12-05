@@ -66,7 +66,16 @@ stages it must cover:
    folder, home and working directory, and an environment limited to an allow-list.
    - An audit hook (`sys.addaudithook`) in that process refuses any file opened for writing
      outside the scratch store.
-   - This covers the whole class of hidden caches, not just one file name.
+   - This covers the whole class of hidden caches that are *written during a build*, not just
+     one file name.
+   - *As built (LG-1.4):* the hook refuses every write, not only those outside a scratch store,
+     because a feature build writes nothing. **Known limits, recorded rather than closed:**
+     - Reads are allowed. A cache at a fixed or package-relative path (for example `/tmp`)
+       that an unhooked process seeded earlier is read silently, and the hook never fires.
+     - I/O done inside C extensions emits no audit event. Measured examples:
+       `pyarrow.parquet.write_table` and `shelve`/`dbm`.
+     - The synthetic panel has no late-starting series. So a cache that only fills values for
+       sessions before a series begins changes no value there, and only the hook can catch it.
 
 **Choosing cutoffs.** Most checks sample their cutoffs, so every check also includes "awkward"
 cutoffs picked by general rules:
