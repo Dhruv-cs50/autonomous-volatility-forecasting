@@ -45,3 +45,27 @@ def test_strided_spreads_across_the_span_and_keeps_the_last_day() -> None:
     days = sessions_between(CALENDAR, dt.date(2024, 1, 2), dt.date(2024, 12, 31))
     picked = rules.strided(days, 10)
     assert days[-1] in picked and 10 <= len(picked) <= 11 and picked[0] == days[0]
+
+
+def test_first_session_is_the_earliest_day_or_nothing() -> None:
+    days = sessions_between(CALENDAR, dt.date(2024, 3, 4), dt.date(2024, 3, 8))
+    assert rules.first_session(days[::-1]) == [days[0]]
+    assert rules.first_session([]) == []
+
+
+def test_choose_returns_every_kind_within_bounds() -> None:
+    days = sessions_between(CALENDAR, dt.date(2024, 11, 18), dt.date(2025, 1, 31))
+    values = pd.Series([10.0 + (i % 5) for i in range(len(days))], index=days)
+    values.iloc[10] = 40.0
+    del_day = days[20]
+    values = values.drop(del_day)
+    last = dt.date(2025, 1, 20)
+    chosen = rules.choose(values, calendar=CALENDAR, last=last, moves=2, stride=5)
+    assert set(chosen) == set(rules.KINDS)
+    assert days[10] in chosen["largest_moves"]
+    assert del_day in chosen["around_gaps"]
+    assert dt.date(2024, 11, 29) in chosen["half_days"]
+    assert dt.date(2025, 1, 8) in chosen["around_closures"]
+    assert chosen["first_session"] == [days[0]]
+    assert chosen["strided"]
+    assert all(days[0] <= d <= last for found in chosen.values() for d in found)

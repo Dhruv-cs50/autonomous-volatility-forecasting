@@ -21,9 +21,11 @@ repository's real settings; the curators are then served from that frame filtere
 **Which cutoffs.** ``cutoff_rules`` chooses them from the data and the calendar: the largest
 day-over-day changes, the sessions around a missing observation, half-days, the sessions around a
 one-off closure, each series' first session, and a stride. Every sweep asserts that each kind that
-applies contributed a cutoff it actually compared. Sweeping *every* session costs
-``EXHAUSTIVE_ENV``'s opt-in (about a third of an hour; measured figures sit beside ``SWEEP``), so
-the per-commit tier is the awkward cutoffs plus a stride.
+applies contributed a cutoff it actually compared. Sweeping *every* session is the opt-in
+``EXHAUSTIVE_ENV`` mode. Measured per series with pytest durations (VOLAB_CURATE_EXHAUSTIVE=1):
+VIX1D 6.5 s, DGS10 29.5 s, VIX 36.8 s, SPY 50.0 s; the total over all ten series is an
+**estimate** of about 6 minutes, not a measurement. That is far over any per-commit budget, so the
+per-commit tier is the awkward cutoffs plus a stride.
 """
 
 from __future__ import annotations
@@ -43,9 +45,10 @@ from volab.config import Settings
 from volab.errors import DatasetNotFound
 from volab.identity import first_difference
 from volab.ingest.curate import curate_bars, curate_fred, curate_vix
+from volab.ingest.fred import DEFAULT_LAG_SESSIONS, FRED_LAG_SESSIONS
 from volab.panel import FRED_SERIES_NAMES, VIX_SERIES
 from volab.paths import Tier
-from volab.sessions import get_calendar, sessions_between
+from volab.sessions import get_calendar, nth_session_after, sessions_between
 from volab.store import load_panel
 
 # Opt-in sweep of every session in the dev window, in the manner of ``VOLAB_PIT_EXHAUSTIVE``.
@@ -94,6 +97,32 @@ def _raw(dataset: str, symbol: str) -> pd.DataFrame | None:
         )
     except DatasetNotFound:
         return None
+
+
+def vintage_violations(
+    frame: pd.DataFrame, *, dataset: str, symbol: str, settings: Settings
+) -> list[str]:
+    """Rows whose ``as_of`` is not the one their first publication would have carried.
+
+    ``load_panel`` keeps the latest vintage per ``(symbol, ts)``, so a duplicate check on its
+    output cannot fail. What can fail is the row itself: a revision filed under a later ``as_of``
+    survives ``keep="last"`` and carries an ``as_of`` that disagrees with the observation. Bars,
+    VIX and dividends are stamped with the session of their own ``ts`` (New York date); FRED is
+    stamped the fetcher's lag in sessions after the observation date. A frame with none of these
+    violations has one vintage per key, so slicing it by ``as_of`` is the store's own answer.
+    """
+    if dataset == "fred":
+        lag = FRED_LAG_SESSIONS.get(symbol, DEFAULT_LAG_SESSIONS)
+        calendar = get_calendar(settings)
+        expected = [nth_session_after(calendar, stamp.date(), lag) for stamp in frame["ts"]]
+    else:
+        expected = list(frame["ts"].dt.tz_convert("America/New_York").dt.date)
+    actual = list(frame["as_of"].dt.date)
+    return [
+        f"{dataset}/{symbol} ts {ts}: as_of {got} but its first publication is {want}"
+        for ts, got, want in zip(frame["ts"], actual, expected, strict=True)
+        if got != want
+    ]
 
 
 class _Served:
@@ -185,10 +214,14 @@ def test_curation_at_t_equals_curation_at_dev_end_up_to_t(
     by_kind = _cutoffs(series, dataset, column, settings)
     full = _written(curate, series, settings.splits.dev_end, served)
     assert full is not None and len(full) > 0, f"{series} curates to nothing at dev_end"
-    assert not _raw(dataset, series).duplicated(["symbol", "ts"]).any(), (  # type: ignore[union-attr]
-        "raw carries several vintages per key, so a slice is no longer the store's own answer"
+    raw = _raw(dataset, series)
+    assert raw is not None
+    violations = vintage_violations(raw, dataset=dataset, symbol=series, settings=settings)
+    assert not violations, (
+        f"raw carries a later-vintage row, so a slice is no longer the store's own answer; "
+        f"first of {len(violations)}: {violations[0]}"
     )
-    full_days = pd.Series([d for d in full["as_of"]])
+    full_days = pd.Series(full["as_of"])
 
     compared: dict[str, int] = {kind: 0 for kind in KINDS}
     disagreements: list[str] = []
@@ -198,7 +231,7 @@ def test_curation_at_t_equals_curation_at_dev_end_up_to_t(
             actual = _written(curate, series, day, served)
             if actual is None:
                 assert expected.empty, f"{series} at {day}: curation found nothing but rows exist"
-                continue
+                pytest.fail(f"{series} {kind} cutoff {day} curates to nothing on both sides")
             difference = first_difference(actual, expected)
             if difference is not None:
                 disagreements.append(f"{series} {kind} {day}: {difference}")
@@ -237,17 +270,31 @@ def test_the_served_raw_is_what_the_store_would_have_handed_over(
     """The in-memory slice stands in for a bounded store read, so it carries a witness.
 
     Mirrors ``test_the_truncated_panel_is_what_the_store_would_have_handed_over``: a slice of a
-    ``dev_end`` read equals ``load_panel(end=t)`` only while no key carries several vintages, and
-    this fails the day raw starts carrying revisions. Every read here is at or before ``dev_end``.
+    ``dev_end`` read equals ``load_panel(end=t)`` only while no key carries several vintages.
+    ``vintage_violations`` is what notices revisions; this compares the two reads directly at
+    cutoffs before ``dev_end`` (never at it, where the filter removes nothing): each series' first
+    session, its two largest moves by size, and its two latest strided cutoffs short of
+    ``dev_end``. Dividends are swept at the union of those cutoffs. Every read is at or before
+    ``dev_end``.
     """
     settings = real_panel.settings()
+    dev_end = settings.splits.dev_end
     fake = _Served()
+    all_picked: set[dt.date] = set()
     for series, _, dataset, column in _plan(settings):
         cutoffs = _cutoffs(series, dataset, column, settings)
-        picked = sorted(
-            {cutoffs["first_session"][0], *cutoffs["largest_moves"][:2], *cutoffs["strided"][-2:]}
-        )
-        for day in picked:
+        raw = _raw(dataset, series)
+        assert raw is not None
+        biggest = _raw_values(raw, column).sort_index().diff().abs().nlargest(2).index
+        picked = {
+            cutoffs["first_session"][0],
+            *biggest,
+            *[d for d in cutoffs["strided"] if d < dev_end][-2:],
+        }
+        picked = {d for d in picked if d < dev_end}
+        assert picked, f"{series}: no cutoff before dev_end to compare at"
+        all_picked |= picked
+        for day in sorted(picked):
             direct = load_panel(
                 dataset, symbols=[series], end=day, tier=Tier.RAW, settings=settings
             )
@@ -255,14 +302,38 @@ def test_the_served_raw_is_what_the_store_would_have_handed_over(
             assert first_difference(slice_, direct) is None, (
                 f"{dataset}/{series} at {day}: the served slice is not the store's own answer"
             )
-    day = settings.splits.dev_end
+    compared = 0
     for symbol in settings.universe:
-        args = ("nasdaq_dividends",)
-        keys = {"symbols": [symbol], "end": day, "tier": Tier.RAW, "settings": settings}
-        try:
-            direct = load_panel(*args, **keys)
-        except DatasetNotFound:
-            with pytest.raises(DatasetNotFound):
-                fake(*args, **keys)
-            continue
-        assert first_difference(fake(*args, **keys), direct) is None
+        for day in sorted(all_picked):
+            keys = {"symbols": [symbol], "end": day, "tier": Tier.RAW, "settings": settings}
+            try:
+                direct = load_panel("nasdaq_dividends", **keys)
+            except DatasetNotFound:
+                with pytest.raises(DatasetNotFound):
+                    fake("nasdaq_dividends", **keys)
+                continue
+            assert first_difference(fake("nasdaq_dividends", **keys), direct) is None, (
+                f"nasdaq_dividends/{symbol} at {day}: the served slice is not the store's answer"
+            )
+            compared += 1
+    assert compared, "no dividend cutoff was compared, so the dividends serving is unchecked"
+
+
+def test_the_vintage_guard_fails_on_a_later_vintage_row() -> None:
+    """The guard must be able to fail: a revision under a later ``as_of`` is reported."""
+    settings = real_panel.settings()
+    for dataset, symbol, as_of in [
+        ("nasdaq_bars", "SPY", ["2024-03-05", "2024-03-06"]),
+        ("fred", "DGS10", ["2024-03-05", "2024-03-07"]),
+    ]:
+        stamps = ["2024-03-04", "2024-03-05"]
+        if dataset == "fred":
+            ts = pd.to_datetime(stamps).tz_localize("UTC")
+            clean = ["2024-03-05", "2024-03-06"]
+        else:
+            ts = pd.to_datetime([s + " 21:00" for s in stamps]).tz_localize("UTC")
+            clean = stamps
+        frame = pd.DataFrame({"ts": ts, "as_of": pd.to_datetime(as_of)})
+        good = pd.DataFrame({"ts": ts, "as_of": pd.to_datetime(clean)})
+        assert not vintage_violations(good, dataset=dataset, symbol=symbol, settings=settings)
+        assert vintage_violations(frame, dataset=dataset, symbol=symbol, settings=settings)
