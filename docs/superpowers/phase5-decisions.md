@@ -1624,3 +1624,35 @@ signal run into a tie and fails the test.
 because with Gaussian shocks the same 19x signal still tied at 35 origins (`har_levels` p 0.14).
 That describes this toy window's power, not the real one's. The rehearsal takes about 10s, up from
 6.5s. Nothing here says any regressor beats `har_levels` on real development data.
+
+## R234 — `_scan` reads through a private DuckDB connection with the external file cache off
+
+CI's `pytest` step was OOM-killed (exit 137) on the 16 GB ubuntu runner, three times on `main`
+(runs 43338668551, 43535964768, 45697993766). The cause is `_scan` reading through `duckdb.sql`,
+the process-wide default connection, whose external file cache is on by default: it keeps every
+distinct Parquet file read, at roughly 10x its size on disk, bounded only by `memory_limit` (80%
+of RAM). A suite that carves many scratch stores (`tests/test_reveal_cli.py` among them) holds
+them all, and grew it by gigabytes. With the cache off the measured peak is about 1.9 GB of
+footprint, with no measurable cost to read speed.
+
+`_scan` now reads through `store._connection()`, one lazily created module-level connection made
+with `config={"enable_external_file_cache": False}`. Nothing reads the store from threads, so it
+takes no per-call cursor. `tests/test_store_file_cache.py` pins the setting, checks a real
+`load_panel` leaves `duckdb_external_file_cache()` empty (25 entries for three files with the
+setting flipped on, which is how that test was seen to fail), and pins the returned frame,
+dtypes and order included, to what `main` returned before the change.
+
+**In `store.py`, not a test-only fixture.** The same accumulation hits the real pipeline: a full
+`features build` or a walk-forward on an 8 GB Mac, and every child process that reads the store.
+A conftest `SET` on the default connection would fix CI and leave those, and would depend on
+nothing else having touched that connection first. A private connection also keeps the setting
+from leaking into anyone else's DuckDB use.
+
+**One existing test retargeted.** `test_load_panel_returns_timestamps_in_utc_whatever_the_session_timezone`
+set `TimeZone` on the default connection, which after this change reaches no read: the test
+would have passed with the UTC normalisation removed. It now sets it on `store._connection()` and
+`RESET`s it afterwards; with the normalisation removed it fails for `Asia/Kolkata` and
+`America/Los_Angeles`, as its docstring requires.
+
+No read result changes, and nothing in the seal is touched: the check order, the holdout
+boundary, the unlock, the audit and the reveal predicate are as they were.
