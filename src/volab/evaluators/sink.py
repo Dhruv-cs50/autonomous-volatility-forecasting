@@ -50,6 +50,7 @@ from typing import Any
 
 from volab.compare.sink import Comparison
 from volab.evaluators import CoverageResult, VolTargetResult
+from volab.jsonl import append_text
 from volab.walkforward import Trial, append_trials
 
 DECISION_LEDGER = Path("data") / "decisions.jsonl"
@@ -162,15 +163,14 @@ class JsonlSink:
         with the trials it wrote, so the two files join on ``(git_sha, at, symbol, horizon,
         cohort)`` without guessing (R70, R95).
         """
-        path = self.root / DECISION_LEDGER
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as handle:
-            for decision in records:
-                line: dict[str, Any] = {
-                    "at": at.isoformat(),
-                    "git_sha": sha,
-                    "git_dirty": dirty,
-                    **decision.record(),
-                }
-                handle.write(json.dumps(line, allow_nan=False) + "\n")
+        lines: list[str] = []
+        for decision in records:
+            line: dict[str, Any] = {
+                "at": at.isoformat(),
+                "git_sha": sha,
+                "git_dirty": dirty,
+                **decision.record(),
+            }
+            lines.append(json.dumps(line, allow_nan=False) + "\n")
+        append_text(self.root / DECISION_LEDGER, "".join(lines))  # one write (R235)
         return len(records)

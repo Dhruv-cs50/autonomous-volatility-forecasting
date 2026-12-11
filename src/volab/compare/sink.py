@@ -32,6 +32,7 @@ from typing import Any, Protocol, runtime_checkable
 
 from volab.compare.dm import Column, PairResult
 from volab.compare.multiple import SIZES, BlockLength, McsResult, SpaResult
+from volab.jsonl import append_text
 from volab.walkforward import Trial, append_trials
 
 # Tracked in git by an explicit ``.gitignore`` exception, like ``data/trials.jsonl`` and for the
@@ -319,19 +320,18 @@ class JsonlSink:
         ``last_origin`` is additive (HR-9): given, every line carries it as an ISO date, the field
         the agent's ledger reader filters on; omitted, the line is exactly what it always was.
         """
-        path = self.root / COMPARISON_LEDGER
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as handle:
-            for comparison in records:
-                line: dict[str, Any] = {
-                    "at": at.isoformat(),
-                    "git_sha": sha,
-                    "git_dirty": dirty,
-                    **comparison.record(),
-                }
-                if last_origin is not None:
-                    line["last_origin"] = last_origin.isoformat()
-                # ``allow_nan=False`` so a NaN that escaped ``record`` fails here, loudly, rather
-                # than writing a line no strict parser can read.
-                handle.write(json.dumps(line, allow_nan=False) + "\n")
+        lines: list[str] = []
+        for comparison in records:
+            line: dict[str, Any] = {
+                "at": at.isoformat(),
+                "git_sha": sha,
+                "git_dirty": dirty,
+                **comparison.record(),
+            }
+            if last_origin is not None:
+                line["last_origin"] = last_origin.isoformat()
+            # ``allow_nan=False`` so a NaN that escaped ``record`` fails here, loudly, rather
+            # than writing a line no strict parser can read.
+            lines.append(json.dumps(line, allow_nan=False) + "\n")
+        append_text(self.root / COMPARISON_LEDGER, "".join(lines))  # one write (R235)
         return len(records)

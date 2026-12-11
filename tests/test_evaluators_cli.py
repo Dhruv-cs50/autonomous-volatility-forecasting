@@ -492,7 +492,8 @@ def test_a_value_that_escapes_the_record_cleaning_fails_loudly(tmp_path: Path) -
     sink = JsonlSink(tmp_path)
     with pytest.raises(ValueError, match="Out of range float values are not JSON compliant"):
         sink.append_decisions([Poisoned()], at=AT, sha="c" * 40, dirty=False)  # type: ignore[list-item]
-    assert (tmp_path / DECISION_LEDGER).read_text(encoding="utf-8") == "", "no half-written line"
+    # The batch is serialised before the file is touched (R235), so not even an empty file appears.
+    assert not (tmp_path / DECISION_LEDGER).exists(), "no half-written line"
 
 
 # -- contract 3: None is None, never 0.0 ---------------------------------------------------------

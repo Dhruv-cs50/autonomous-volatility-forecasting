@@ -86,6 +86,7 @@ from volab.errors import (
     SchemaError,
     UnknownSymbol,
 )
+from volab.jsonl import append_text
 from volab.paths import (
     MANDATORY_COLUMNS,
     Tier,
@@ -410,15 +411,15 @@ def _append_audit(settings: Settings, record: dict[str, Any]) -> None:
 
     The ONLY function in this package that appends to the log (``audit_tally`` only reads it), so
     a second writer with a different ordering cannot grow. ``flush`` buys durability across
-    process death and ``fsync`` across power loss; measured, 0.070 ms against 0.053 ms for flush
-    alone.
+    process death and ``fsync`` asks for it across power loss; measured, 0.070 ms against 0.053 ms
+    for flush alone. Through ``append_text``, so a torn final line left by a killed writer gets a
+    newline before this record rather than swallowing it, which would hide a look from
+    ``audit_tally`` (R235).
     """
-    path = settings.storage_root / AUDIT_FILENAME
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps({"schema": AUDIT_SCHEMA, **record}) + "\n")
-        handle.flush()
-        os.fsync(handle.fileno())
+    append_text(
+        settings.storage_root / AUDIT_FILENAME,
+        json.dumps({"schema": AUDIT_SCHEMA, **record}) + "\n",
+    )
 
 
 @dataclasses.dataclass(frozen=True)

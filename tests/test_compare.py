@@ -1965,8 +1965,9 @@ def test_the_description_does_not_say_it_was_measured_on_the_lack_of_a_measureme
 # ---------------------------------------------------------------------------
 
 # The spellings that reach a file. ``Path(...)`` itself is not one: constructing a path opens
-# nothing, and ``__main__`` builds one to find the repository root.
-OPENING_NAMES = {"open"}
+# nothing, and ``__main__`` builds one to find the repository root. ``append_text`` is the
+# project's one append helper (R235), through which the sink now writes.
+OPENING_NAMES = {"open", "append_text"}
 OPENING_ATTRIBUTES = {
     "open",
     "write_text",
@@ -1981,6 +1982,7 @@ OPENING_ATTRIBUTES = {
     "touch",
     "unlink",
     "dump",
+    "append_text",
 }
 
 
@@ -2002,7 +2004,7 @@ def test_only_the_sink_opens_a_path() -> None:
     for module in modules:
         found = _opens(module.read_text(encoding="utf-8"))
         if module.name == "sink.py":
-            assert {".open", ".mkdir"} <= set(found), (
+            assert "append_text" in found, (
                 "sink.py is where the paths are opened; a scan that finds nothing there is blind"
             )
         else:
@@ -2020,6 +2022,8 @@ def test_only_the_sink_opens_a_path() -> None:
         ("frame.to_csv('x')\n", ".to_csv"),
         ("json.dump(x, handle)\n", ".dump"),
         ("path.parent.mkdir(parents=True)\n", ".mkdir"),
+        ("append_text(path, text)\n", "append_text"),
+        ("jsonl.append_text(path, text)\n", ".append_text"),
     ],
     ids=lambda value: value.strip(),
 )
