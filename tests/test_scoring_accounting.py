@@ -20,28 +20,29 @@ it is *scored against* instead, and the nearest existing tests did not fire:
 **Three checks**, on SPY's real development store, read at ``dev_end`` and never past it
 (``allow_holdout`` is never set and nothing is written):
 
-1. Every outcome ``evaluate`` records (``OriginResult.realized``), on the live ``load_for`` path,
-   equals the persisted target for its base session **exactly**, read independently through
-   ``store.load_panel``. The origins are the sessions with the largest persisted targets, where a
-   cap or a winsorisation would bite, and a few near the median, so the check is not only about
-   the tail.
-2. ``loss_series(...).origins`` equals ``sorted(evaluation.comparable(loss))`` for every loss, on
-   a year of real outcomes that holds a crash.
-3. Metamorphic: multiplying a few typical outcomes by 1000 (positive and finite still) leaves the
+1. For every horizon in ``HORIZONS``, every outcome ``evaluate`` records
+   (``OriginResult.realized``), on the live ``load_for`` path, equals the persisted target for its
+   base session **exactly**, read independently through ``store.load_panel``. The origins are the
+   sessions with the largest persisted targets, where a cap or a winsorisation would bite, and a
+   few near the median, so the check is not only about the tail.
+2. ``loss_series(...).origins`` equals ``sorted(evaluation.comparable(loss))`` for every loss and
+   every horizon, on the whole persisted h=1 series (2016 to 2025, crashes included).
+3. Metamorphic: multiplying a few typical outcomes by 1e6 (positive and finite still) leaves the
    origin set ``loss_series`` scores unchanged. Typical ones, not the largest: an outlier filter
    has already removed the largest, and scaling them again would move nothing.
 
-Checks 2 and 3 run on a hand-built ``Evaluation`` whose **outcomes are real** (the persisted h=1
-targets of 2020) and whose **forecasts are synthetic** (the previous session's outcome, and a
-constant). ``comparable`` depends only on the forecasts, so the scored origin set must not depend
-on the outcomes at all; running ``evaluate`` over a year of origins to get real forecasts would
-cost tens of seconds and test nothing more.
+Checks 2 and 3 run on a hand-built ``Evaluation`` whose **outcomes are real** (every persisted h=1
+target) and whose **forecasts are synthetic** (the previous session's outcome, and a constant that
+is zero at a few origins so QLIKE's ``comparable`` is a strict subset). ``comparable`` depends
+only on the forecasts and not on the horizon, so the same evaluation is relabelled with each
+horizon (``dataclasses.replace``): a filter keyed on the horizon is still exercised at every one.
+Running ``evaluate`` over thousands of origins to get real forecasts would cost minutes and test
+nothing more.
 
-**Cost.** One horizon, h=1, where the target is most heavy-tailed relative to its quartiles. The
-``load_for`` read is ``real_panel.load_for("SPY", 1)``, the same cached read as
-``test_walkforward``'s real tier, so in a whole-suite process it is shared; ``evaluate`` runs on
-six origins. ``evaluate`` and ``loss_series`` append to no ledger (``run_configuration`` does,
-and is not called).
+**Cost.** ``real_panel.load_for("SPY", h)`` for each horizon is the same cached read
+``tests/test_coverage_real.py`` makes (and, at h=1, ``test_walkforward``'s real tier), so in a
+whole-suite process it is shared; ``evaluate`` runs on six origins per horizon. ``evaluate`` and
+``loss_series`` append to no ledger (``run_configuration`` does, and is not called).
 """
 
 from __future__ import annotations
@@ -59,34 +60,37 @@ import volab.store as store
 import volab.walkforward as wf
 from volab.compare.series import loss_series
 from volab.errors import DatasetNotFound
-from volab.features.targets import target_column, targets_dataset
+from volab.features.targets import HORIZONS, target_column, targets_dataset
 from volab.panel import KEYS
 from volab.paths import Tier
 from volab.sessions import get_calendar
 from volab.walkforward import LOSSES, Evaluation, OriginResult
 
 SYMBOL = "SPY"
-HORIZON = 1
 # The sessions with the largest persisted targets, and as many nearest the median.
 EXTREMES = 3
-# A calendar year of real outcomes that holds a crash (March 2020).
-WINDOW = (dt.date(2020, 1, 1), dt.date(2020, 12, 31))
-SCALE = 1000.0
+MINIMUM_TRAINING = 250
+# Sessions before the first eligible origin beyond the training floor and the horizon: the
+# monthly HAR component is null for its first 22 sessions, with room to spare.
+WARMUP = 44
+SCALE = 1e6
 SCALED = 3
+# Every this-many-th origin gets a zero ``flat`` forecast, where QLIKE is undefined.
+ZERO_EVERY = 97
 
 
 @functools.cache
-def _persisted() -> pd.Series:
-    """The persisted h=1 targets by base session, read through ``store.load_panel`` itself.
+def _persisted(horizon: int) -> pd.Series:
+    """The persisted targets by base session, read through ``store.load_panel`` itself.
 
     Not through ``load_targets`` or ``load_for``: those are the path under test, and a loader that
     alters a value must not also be the reference it is compared with.
     """
     settings = real_panel.settings()
-    column = target_column(HORIZON)
+    column = target_column(horizon)
     try:
         frame = store.load_panel(
-            targets_dataset(HORIZON),
+            targets_dataset(horizon),
             end=settings.splits.dev_end,
             symbols=[SYMBOL],
             columns=(*KEYS, column),
@@ -94,78 +98,85 @@ def _persisted() -> pd.Series:
             settings=settings,
         )
     except DatasetNotFound:
-        pytest.fail(f"the store holds no h{HORIZON} targets for {SYMBOL}")
+        pytest.fail(f"the store holds no h{horizon} targets for {SYMBOL}")
     bases = [stamp.date() for stamp in pd.to_datetime(frame["ts"], utc=True)]
     series = pd.Series(frame[column].to_numpy(dtype=float), index=bases).sort_index()
     assert series.index.is_unique, "two persisted targets for one base session"
     return series
 
 
-def _origins(persisted: pd.Series) -> list[dt.date]:
-    """The largest persisted targets and those nearest the median, in session order."""
-    largest = persisted.nlargest(EXTREMES).index
-    typical = (persisted - persisted.median()).abs().nsmallest(EXTREMES).index
+def _origins(persisted: pd.Series, horizon: int) -> list[dt.date]:
+    """The largest persisted targets and those nearest the median, among sessions with history."""
+    eligible = persisted.iloc[MINIMUM_TRAINING + horizon + WARMUP :]
+    largest = eligible.nlargest(EXTREMES).index
+    typical = (eligible - eligible.median()).abs().nsmallest(EXTREMES).index
     return sorted({*largest, *typical})
 
 
 @functools.cache
-def _evaluation() -> Evaluation:
-    """The baseline cohort on the live ``load_for`` path, at ``_origins``. Once per process."""
+def _evaluation(horizon: int) -> Evaluation:
+    """The baseline cohort on the live ``load_for`` path, at ``_origins``. Once per horizon."""
     try:
-        panel, targets = real_panel.load_for(SYMBOL, HORIZON)
+        panel, targets = real_panel.load_for(SYMBOL, horizon)
     except DatasetNotFound as absent:
-        pytest.fail(f"the store holds no panel for {SYMBOL}: {absent}")
-    settings = real_panel.settings()
+        pytest.fail(f"the store holds no panel for {SYMBOL} h{horizon}: {absent}")
     return wf.evaluate(
         panel,
         targets,
-        _origins(_persisted()),
+        _origins(_persisted(horizon), horizon),
         symbol=SYMBOL,
-        horizon=HORIZON,
-        calendar=get_calendar(settings),
+        horizon=horizon,
+        calendar=get_calendar(real_panel.settings()),
+        minimum_training=MINIMUM_TRAINING,
     )
 
 
-def test_every_scored_outcome_is_the_persisted_target_exactly() -> None:
-    """Check 1. ``float.hex`` equality: a value capped, rounded or rescaled in any bit differs."""
-    persisted = _persisted()
-    evaluation = _evaluation()
+@pytest.mark.parametrize("horizon", HORIZONS)
+def test_every_scored_outcome_is_the_persisted_target_exactly(horizon: int) -> None:
+    """Check 1. ``float.hex`` equality: a value capped, rounded or rescaled in any bit differs.
+
+    The inherent limit: the reference is read through ``store.load_panel``, which ``load_for``
+    also reads through, so a cap inside ``load_panel`` itself would move both sides alike.
+    """
+    persisted = _persisted(horizon)
+    evaluation = _evaluation(horizon)
+    chosen = _origins(persisted, horizon)
     scored = {result.origin: result.realized for result in evaluation.results}
-    peak = persisted.idxmax()
-    # The premise: the session a cap would bite on hardest was scored, not skipped.
+    peak = persisted.loc[chosen].idxmax()
+    # The premises: the session a cap would bite on hardest was scored, and so was every other.
     assert peak in scored, (
-        f"the largest target's session {peak} was not scored: {evaluation.skipped}"
+        f"h{horizon}: the largest target's session {peak} was not scored: {evaluation.skipped}"
     )
-    assert len(scored) == 2 * EXTREMES, f"origins skipped: {evaluation.skipped}"
+    assert sorted(scored) == chosen, f"h{horizon}: origins skipped: {evaluation.skipped}"
     for origin, realized in scored.items():
         assert math.isfinite(realized) and realized >= 0, f"{origin}: outcome {realized!r}"
         assert float(realized).hex() == float(persisted[origin]).hex(), (
-            f"{SYMBOL} h{HORIZON} {origin}: scored against {realized!r}, "
+            f"{SYMBOL} h{horizon} {origin}: scored against {realized!r}, "
             f"but the persisted target is {float(persisted[origin])!r}"
         )
 
 
 def _real_outcomes() -> Evaluation:
-    """A year of real outcomes with synthetic forecasts; see the module docstring."""
-    persisted = _persisted()
-    year = persisted[[WINDOW[0] <= day <= WINDOW[1] for day in persisted.index]]
-    assert len(year) > 200, f"only {len(year)} persisted targets in {WINDOW}"
-    days = list(year.index)
+    """Every persisted h=1 outcome with synthetic forecasts; see the module docstring."""
+    series = _persisted(1)
+    assert len(series) > 2000, f"only {len(series)} persisted h=1 targets"
+    values = series.to_list()
     results = tuple(
         OriginResult(
             origin=day,
-            realized=float(year.iloc[i]),
-            # The previous session's outcome is zero on a session whose close did not move, which
-            # takes the origin out of QLIKE's ``comparable`` and leaves it in MSE's.
-            forecasts={"lagged": float(year.iloc[i - 1]), "flat": 1e-4},
-            training_rows=250,
+            realized=values[i],
+            forecasts={
+                "lagged": values[i - 1],
+                "flat": 0.0 if i % ZERO_EVERY == 0 else 1e-4,
+            },
+            training_rows=MINIMUM_TRAINING,
         )
-        for i, day in enumerate(days)
+        for i, day in enumerate(series.index)
         if i > 0
     )
     return Evaluation(
         symbol=SYMBOL,
-        horizon=HORIZON,
+        horizon=1,
         results=results,
         features=pd.DataFrame(),
         skipped=(),
@@ -175,27 +186,35 @@ def _real_outcomes() -> Evaluation:
     )
 
 
-def test_every_loss_series_scores_exactly_the_comparable_origins_on_real_outcomes() -> None:
+@pytest.mark.parametrize("horizon", HORIZONS)
+def test_every_loss_series_scores_exactly_the_comparable_origins_on_real_outcomes(
+    horizon: int,
+) -> None:
     """Check 2: no origin is dropped, or added, between ``comparable`` and the loss series."""
-    evaluation = _real_outcomes()
-    outcomes = [result.realized for result in evaluation.results]
-    # The premise: the window holds a tail, many times the typical outcome.
-    assert max(outcomes) > 100 * sorted(outcomes)[len(outcomes) // 2]
+    evaluation = dataclasses.replace(_real_outcomes(), horizon=horizon)
+    outcomes = sorted(result.realized for result in evaluation.results)
+    attempted = {result.origin for result in evaluation.results}
+    # The premises: the series holds a tail, many times the typical outcome, and QLIKE's
+    # ``comparable`` really is narrower than the origins attempted, so the seam has work to do.
+    assert outcomes[-1] > 100 * outcomes[len(outcomes) // 2]
+    assert evaluation.comparable("qlike") < attempted
     for loss in LOSSES:
         series = loss_series(evaluation, loss, cohort=evaluation.cohort)
         expected = tuple(sorted(evaluation.comparable(loss)))
         missing = sorted(set(expected) - set(series.origins))
         assert series.origins == expected, (
-            f"{loss}: loss_series scores {series.n} origins, comparable holds {len(expected)}; "
-            f"missing {missing[:5]}"
+            f"h{horizon} {loss}: loss_series scores {series.n} origins, comparable holds "
+            f"{len(expected)}; missing {missing[:5]}"
         )
 
 
-def test_scaling_typical_outcomes_up_leaves_the_scored_origins_unchanged() -> None:
+@pytest.mark.parametrize("horizon", HORIZONS)
+def test_scaling_typical_outcomes_up_leaves_the_scored_origins_unchanged(horizon: int) -> None:
     """Check 3, metamorphic: which origins are scored cannot depend on how large an outcome is."""
-    evaluation = _real_outcomes()
+    evaluation = dataclasses.replace(_real_outcomes(), horizon=horizon)
+    everywhere = set.intersection(*(evaluation.comparable(loss) for loss in LOSSES))
     middle = sorted(
-        (result for result in evaluation.results if result.realized > 0),
+        (r for r in evaluation.results if r.realized > 0 and r.origin in everywhere),
         key=lambda result: result.realized,
     )
     half = len(middle) // 2
@@ -216,8 +235,10 @@ def test_scaling_typical_outcomes_up_leaves_the_scored_origins_unchanged() -> No
     )
     for loss in LOSSES:
         before = loss_series(evaluation, loss, cohort=evaluation.cohort).origins
+        # The premise: the scaled origins are scored before scaling, so dropping them can show.
+        assert chosen <= set(before), f"h{horizon} {loss}: {sorted(chosen - set(before))}"
         after = loss_series(scaled, loss, cohort=scaled.cohort).origins
         assert after == before, (
-            f"{loss}: scaling the outcomes at {sorted(chosen)} by {SCALE:g} changed the scored "
-            f"origins; dropped {sorted(set(before) - set(after))}"
+            f"h{horizon} {loss}: scaling the outcomes at {sorted(chosen)} by {SCALE:g} changed "
+            f"the scored origins; dropped {sorted(set(before) - set(after))}"
         )
