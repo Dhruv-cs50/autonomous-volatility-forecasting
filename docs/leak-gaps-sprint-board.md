@@ -94,6 +94,11 @@ branch's commits. The audit corrected four things:
   communication with the server" after about an hour; a normal run takes about 16 minutes. Every
   step before pytest passed, and the next two runs, with the same tests, passed. The cause is
   unverified; runner memory starvation is possible. Watch CI durations.
+  - *Follow-up (2026-12-11):* the next run on this branch, on `e0db68d` (run `47490683333`), was
+    killed with exit 137 at about 90% of pytest. The diagnosis found the cause in `main`, not this
+    branch: DuckDB's external file cache on the connection `volab.store._scan` read through. The
+    fix is R234, merged as PR #36 (`7c7bb17`) and merged into this branch at `0578f6d`. LG-1
+    closes when CI on this branch is green with it.
 - **Design-doc "As built" notes** were missing for LG-1.2, LG-1.3 and LG-1.5. They are added.
 
 ## Found along the way (not in a story yet)
