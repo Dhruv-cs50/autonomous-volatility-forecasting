@@ -67,6 +67,7 @@ from volab.errors import ModelSkip, SchemaError
 from volab.features.build import build_features, log_returns
 from volab.features.targets import RETURN_COLUMN, target_column, targets_dataset
 from volab.identity import first_difference
+from volab.jsonl import append_text
 from volab.models.base import UNRESTRICTED, Cohort, Domain, Forecast, Forecaster, TrainingView
 from volab.panel import KEYS, as_of_dates, load_curated_panel, truncate
 from volab.paths import Tier
@@ -535,21 +536,19 @@ def append_trials(
     tree that produced the numbers -- a distinction the first headline run turned into a concrete
     mis-attribution rather than a worry (R70).
     """
-    path = root / TRIAL_LEDGER
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as handle:
-        for trial in trials:
-            handle.write(
-                json.dumps(
-                    {
-                        "at": at.isoformat(),
-                        "git_sha": sha,
-                        "git_dirty": dirty,
-                        **trial.record(),
-                    }
-                )
-                + "\n"
-            )
+    text = "".join(
+        json.dumps(
+            {
+                "at": at.isoformat(),
+                "git_sha": sha,
+                "git_dirty": dirty,
+                **trial.record(),
+            }
+        )
+        + "\n"
+        for trial in trials
+    )
+    append_text(root / TRIAL_LEDGER, text)  # one write; a torn last line keeps its own (R235)
     return len(trials)
 
 
