@@ -68,6 +68,7 @@ from volab.compare.series import loss_series
 from volab.compare.sink import Comparison
 from volab.config import Settings
 from volab.errors import DatasetNotFound
+from volab.jsonl import append_text
 from volab.models.base import Cohort, Model
 from volab.models.harx import harx
 from volab.models.recalibrated import har_levels_mz
@@ -161,16 +162,12 @@ def append_agent_trials(
     ``test_the_agent_ledger_lines_are_byte_identical_to_what_append_trials_writes`` is the witness:
     it writes one trial through both and compares the files.
     """
-    path = root / AGENT_TRIAL_LEDGER
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as handle:
-        for trial in trials:
-            handle.write(
-                json.dumps(
-                    {"at": at.isoformat(), "git_sha": sha, "git_dirty": dirty, **trial.record()}
-                )
-                + "\n"
-            )
+    text = "".join(
+        json.dumps({"at": at.isoformat(), "git_sha": sha, "git_dirty": dirty, **trial.record()})
+        + "\n"
+        for trial in trials
+    )
+    append_text(root / AGENT_TRIAL_LEDGER, text)  # one write (R235)
     return len(trials)
 
 
@@ -223,12 +220,15 @@ def append_agent_comparisons(
     ``allow_nan=False`` for the reason it gives. It is **not** delegated to that sink, whose path
     is ``data/comparisons.jsonl``: the reported file is never opened from here.
     """
-    path = root / AGENT_COMPARISON_LEDGER
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as handle:
-        for item in comparisons:
-            line = {"at": at.isoformat(), "git_sha": sha, "git_dirty": dirty, **item.record()}
-            handle.write(json.dumps(line, allow_nan=False) + "\n")
+    text = "".join(
+        json.dumps(
+            {"at": at.isoformat(), "git_sha": sha, "git_dirty": dirty, **item.record()},
+            allow_nan=False,
+        )
+        + "\n"
+        for item in comparisons
+    )
+    append_text(root / AGENT_COMPARISON_LEDGER, text)  # one write (R235)
     return len(comparisons)
 
 
