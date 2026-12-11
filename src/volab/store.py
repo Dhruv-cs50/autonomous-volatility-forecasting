@@ -153,24 +153,26 @@ def _matching_files(patterns: list[str]) -> list[str]:
 
 
 @functools.cache
-def _connection() -> duckdb.DuckDBPyConnection:
+def _scan_connection() -> duckdb.DuckDBPyConnection:
     """The one DuckDB connection ``_scan`` reads through, with the external file cache off.
 
     Not ``duckdb.sql``, whose process-wide default connection has that cache on. It keeps every
-    distinct Parquet file read, at roughly ten times its size on disk, bounded only by
-    ``memory_limit`` (80% of RAM by default) -- so a process that reads many stores holds them
-    all. A suite carving scratch stores grew it by gigabytes and CI's 16 GB runner was OOM-killed
-    (exit 137) mid-``pytest``, three times on ``main``. Off, the measured peak was about 1.9 GB
-    with no measurable cost to read speed. A private connection rather than a ``SET`` on the
+    distinct Parquet file read, bounded only by ``memory_limit`` (80% of RAM by default) -- so a
+    process that reads many stores holds them all. CI's ``pytest`` step has died this way: one
+    run killed with exit 137, three more losing the runner, consistent with memory starvation.
+    The diagnosis on an 8 GB Mac measured the cache at roughly ten times on-disk size, and a peak
+    of about 1.9 GB with it off at no measurable read-speed cost; no committed test reproduces
+    those numbers. A private connection rather than a ``SET`` on the
     default one, so the setting neither depends on nor leaks into anyone else's DuckDB use.
     Nothing reads the store from threads; if that changes, take a ``.cursor()`` per call.
     """
+    # Shared by every read in the process: a test that SETs on it must RESET in a finally.
     return duckdb.connect(config={"enable_external_file_cache": False})
 
 
 def _scan(patterns: list[str]) -> pd.DataFrame:
     """Read every row under ``patterns``, with the Hive ``date`` partition value attached."""
-    relation = _connection().sql(
+    relation = _scan_connection().sql(
         "SELECT * FROM read_parquet($patterns, hive_partitioning := true)",
         params={"patterns": patterns},
     )

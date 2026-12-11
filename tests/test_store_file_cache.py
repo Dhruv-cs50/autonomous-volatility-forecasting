@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import datetime as dt
 
+import duckdb
 import pandas as pd
 
 from volab import store
@@ -20,7 +21,7 @@ DAY = dt.timedelta(days=1)
 
 
 def test_the_scan_connection_has_the_external_file_cache_off() -> None:
-    (setting,) = store._connection().sql(
+    (setting,) = store._scan_connection().sql(
         "SELECT current_setting('enable_external_file_cache')"
     ).fetchone() or (None,)
 
@@ -28,15 +29,20 @@ def test_the_scan_connection_has_the_external_file_cache_off() -> None:
 
 
 def test_a_read_leaves_nothing_in_the_external_file_cache(synthetic_store) -> None:
-    """A read that went through the cache would leave one entry per file; this one leaves none."""
+    """Neither the scan connection nor DuckDB's default one holds a cache entry after a read.
+
+    The second assertion is what catches ``_scan`` reverting to ``duckdb.sql``: that read would
+    leave the private connection untouched and fill the default one's cache instead.
+    """
     synthetic_store.write("bars_daily", "SPY", [DEV_DAY - DAY, DEV_DAY])
     synthetic_store.write("bars_daily", "QQQ", [DEV_DAY])
 
     frame = load_panel("bars_daily", end=DEV_DAY, settings=synthetic_store.settings)
 
     assert len(frame) == 3
-    cached = store._connection().sql("SELECT path FROM duckdb_external_file_cache()").fetchall()
-    assert cached == []
+    query = "SELECT path FROM duckdb_external_file_cache()"
+    assert store._scan_connection().sql(query).fetchall() == []
+    assert duckdb.default_connection().sql(query).fetchall() == []
 
 
 def test_load_panel_returns_the_same_frame(synthetic_store) -> None:

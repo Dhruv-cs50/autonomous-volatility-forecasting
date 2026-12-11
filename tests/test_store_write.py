@@ -250,12 +250,12 @@ def test_load_panel_returns_timestamps_in_utc_whatever_the_session_timezone(
     fail is the thing this project exists to catch, so the zone is now a parameter and
     ``Asia/Kolkata`` is the case that would go red.
 
-    Set on ``store._connection()``, the connection ``_scan`` actually reads through, not on
+    Set on ``store._scan_connection()``, the connection ``_scan`` actually reads through, not on
     DuckDB's default one: since R234 a ``SET`` there would reach no read and the test could not
     fail. ``RESET`` afterwards rather than ``'UTC'``, because that connection is shared by every
     later read in the process and should go back to its own default.
     """
-    store._connection().sql(f"SET TimeZone='{zone}'")
+    store._scan_connection().sql(f"SET TimeZone='{zone}'")
     try:
         write_curated(
             _frame(),
@@ -274,4 +274,4 @@ def test_load_panel_returns_timestamps_in_utc_whatever_the_session_timezone(
         # The instant is unchanged by the conversion, only its rendering.
         assert frame["ts"].iloc[0] == pd.Timestamp("2023-06-15 00:00", tz="UTC")
     finally:
-        store._connection().sql("RESET TimeZone")
+        store._scan_connection().sql("RESET TimeZone")

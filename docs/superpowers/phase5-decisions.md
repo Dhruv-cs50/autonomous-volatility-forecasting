@@ -1627,20 +1627,30 @@ That describes this toy window's power, not the real one's. The rehearsal takes 
 
 ## R234 — `_scan` reads through a private DuckDB connection with the external file cache off
 
-CI's `pytest` step was OOM-killed (exit 137) on the 16 GB ubuntu runner, three times on `main`
-(runs 43338668551, 43535964768, 45697993766). The cause is `_scan` reading through `duckdb.sql`,
-the process-wide default connection, whose external file cache is on by default: it keeps every
-distinct Parquet file read, at roughly 10x its size on disk, bounded only by `memory_limit` (80%
-of RAM). A suite that carves many scratch stores (`tests/test_reveal_cli.py` among them) holds
-them all, and grew it by gigabytes. With the cache off the measured peak is about 1.9 GB of
-footprint, with no measurable cost to read speed.
+CI's `pytest` step on the 16 GB ubuntu runner has died in a way consistent with memory
+starvation. Three runs ended with "The hosted runner lost communication with the server": two on
+`main` (43535964768, 45697993766) and one on a PR from `holdout-reveal` (43338668551). Run
+47490683333, a push of `e0db68d` on `agent/leak-gap-checks`, ended with exit 137 in the `pytest`
+step; its quiet log names no test, so which file was running is not established. The cause is
+`_scan` reading through `duckdb.sql`, the process-wide default connection, whose external file
+cache is on by default: it keeps every distinct Parquet file read, bounded only by `memory_limit`
+(80% of RAM), so a suite that carves many scratch stores holds them all. The earlier diagnosis on
+the 8 GB Mac measured the cache at roughly 10x on-disk size, and with the cache off a peak of about
+1.9 GB of footprint at no measurable cost to read speed. Those three numbers are that diagnosis's
+measurements; no committed test reproduces them.
 
-`_scan` now reads through `store._connection()`, one lazily created module-level connection made
-with `config={"enable_external_file_cache": False}`. Nothing reads the store from threads, so it
-takes no per-call cursor. `tests/test_store_file_cache.py` pins the setting, checks a real
-`load_panel` leaves `duckdb_external_file_cache()` empty (25 entries for three files with the
-setting flipped on, which is how that test was seen to fail), and pins the returned frame,
-dtypes and order included, to what `main` returned before the change.
+`_scan` now reads through `store._scan_connection()`, one lazily created module-level connection
+made with `config={"enable_external_file_cache": False}`. It is shared by every read in the
+process, so a test that `SET`s on it must `RESET` in a `finally`. Nothing reads the store from
+threads, so it takes no per-call cursor. `tests/test_store_file_cache.py` pins the setting; checks
+that after a real `load_panel` neither the scan connection's nor DuckDB's default connection's
+`duckdb_external_file_cache()` holds an entry; and pins the returned frame, dtypes and order
+included, to what `main` returned before the change. The cache check was seen to fail twice: with
+the setting flipped on (25 entries on the scan connection for three files), and with `_scan`
+reverted to `duckdb.sql` (the same entries on the default connection), which is the revert the
+first check alone could not see. `_scan_connection` is added to the import ratchet's
+`BANNED_CALLS`, beside `_scan` and `_matching_files`, because it is a raw handle with none of
+`load_panel`'s guard; the holdout ratchet's `ALLOWED` is unchanged.
 
 **In `store.py`, not a test-only fixture.** The same accumulation hits the real pipeline: a full
 `features build` or a walk-forward on an 8 GB Mac, and every child process that reads the store.
@@ -1650,7 +1660,7 @@ from leaking into anyone else's DuckDB use.
 
 **One existing test retargeted.** `test_load_panel_returns_timestamps_in_utc_whatever_the_session_timezone`
 set `TimeZone` on the default connection, which after this change reaches no read: the test
-would have passed with the UTC normalisation removed. It now sets it on `store._connection()` and
+would have passed with the UTC normalisation removed. It now sets it on `store._scan_connection()` and
 `RESET`s it afterwards; with the normalisation removed it fails for `Asia/Kolkata` and
 `America/Los_Angeles`, as its docstring requires.
 

@@ -9,9 +9,10 @@ SRC = Path(volab.__file__).parent
 # Paths relative to SRC: only the top-level store.py is exempt, never a store.py in a subpackage.
 ALLOWED = {"store.py"}
 # Includes store's private read helpers: they read Parquet with none of load_panel's guard.
-# For ``_scan`` and ``_matching_files`` -- named here -- every spelling is caught (absolute or
-# relative import, attribute, bare name). A future private helper not in this set is caught only
-# where the rule below catches it by shape: imported by name from the store module.
+# For ``_scan``, ``_matching_files`` and ``_scan_connection`` -- named here -- every spelling is
+# caught (absolute or relative import, attribute, bare name). A future private helper not in this
+# set is caught only where the rule below catches it by shape: imported by name from the store
+# module.
 BANNED_CALLS = {
     "read_parquet",
     "scan_parquet",
@@ -20,6 +21,7 @@ BANNED_CALLS = {
     "ParquetDataset",
     "_scan",
     "_matching_files",
+    "_scan_connection",
 }
 # Top-level packages, so a submodule nobody anticipated (pyarrow.dataset) cannot slip through.
 BANNED_ROOTS = {"duckdb", "pyarrow"}
@@ -92,6 +94,10 @@ def test_module_does_not_read_parquet_directly(module: Path) -> None:
         ("from .store import _private\n", "imports private _private from store"),
         ("from volab import store\nstore._scan([])\n", "uses _scan"),
         ("import volab.store as st\nst._matching_files([])\n", "uses _matching_files"),
+        (
+            "from volab import store\nstore._scan_connection().sql('SELECT 1')\n",
+            "uses _scan_connection",
+        ),
         ("frame = _scan([])\n", "uses _scan"),
         (
             "from volab.store import load_panel, _matching_files\n",
