@@ -18,11 +18,11 @@ with a new property.
 | LG-1.4 | Isolated children get an empty temp folder, home and working directory, plus a write-audit hook | `author1` | implementer | — | clean passes; fails with `author1`; the hook refuses a planted stray write | done `6310c7a`, review fixes `a31d0f5`, Linux-safe probe `a66ed6e` (Linux CI passed on `6a49c1d`, which contains it: 3,112 passed) |
 | LG-1.5 | Model-input truncation through `load_for` with an earlier `dev_end`, comparing captured `TrainingView` values in isolated children | `author4`, `blind4` | implementer | LG-1.4 | clean passes; fails with each witness | done `46fca01`; rejected in review (an in-process memo filled by run B hid a leak from run A), reworked `869aadc`, `b81e232`, `1a8a563`: run A in one guarded child that never reads at `dev_end` and writes nothing |
 
-## Sprint LG-2: scoring and hard-coded dates · NOT STARTED
+## Sprint LG-2: scoring and hard-coded dates · IN PROGRESS
 
 | Story | Goal | Witness | Role | Depends on | Acceptance | State |
 |---|---|---|---|---|---|---|
-| LG-2.1 | Scoring accounting: outcome equals the persisted target; `loss_series` origins equal `comparable`; scaling outcomes up keeps the origin set | `blind5`, `blind4` outcomes | implementer | — | clean passes; fails with each witness | todo |
+| LG-2.1 | Scoring accounting: outcome equals the persisted target; `loss_series` origins equal `comparable`; scaling outcomes up keeps the origin set | `blind5`, `blind4` outcomes | implementer | — | clean passes; fails with each witness | done `486355a`: `blind5` fails checks 2 and 3, `blind4` fails check 1 |
 | LG-2.2 | AST ban on date literals in model, walk-forward and scoring code, with its own allow-list (not the ratchet's) | `author5` | implementer | — | clean passes; fails with `author5`; documented as a lint, not a leak test | todo |
 
 ## Sprint LG-3: tools, records and acceptance · NOT STARTED
@@ -47,6 +47,13 @@ After LG-1.5 (superseded by the audit's measurement above): LG-1.4 added little 
 adds about 34-37 s (pytest's clock, load average 6-9), so the new files total about 170 s.
 About 10 s is left for LG-2.1 and LG-2.2, which should be cheap. If they are not, LG-3.1 moves
 work to the exhaustive tier.
+
+After LG-2.1: `tests/test_scoring_accounting.py` takes 8.7 s at load average 9-12 and 25.3 s at
+load average 16 (pytest's clock, 2026-12-10, run alone). At load 16 the three tests themselves
+took about 13 s; the rest is import and collection. Almost all of it is check 1: the
+`real_panel.load_for("SPY", 1)` read, which is the same cached read as `test_walkforward`'s real
+tier and so is shared in a whole-suite process, plus `evaluate` on six origins. Checks 2 and 3
+take about 0.01 s each. The total is now about 200 s against the 180 s budget, before LG-2.2.
 
 The design's wording for LG-1.5 said "isolated children". As built, run B stays in the parent
 under conftest's police, and run A runs in one child. That child reads the store only at
