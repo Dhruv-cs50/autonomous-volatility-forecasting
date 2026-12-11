@@ -22,7 +22,7 @@ with a new property.
 
 | Story | Goal | Witness | Role | Depends on | Acceptance | State |
 |---|---|---|---|---|---|---|
-| LG-2.1 | Scoring accounting: outcome equals the persisted target; `loss_series` origins equal `comparable`; scaling outcomes up keeps the origin set | `blind5`, `blind4` outcomes | implementer | — | clean passes; fails with each witness | done `486355a`: `blind5` fails checks 2 and 3, `blind4` fails check 1 |
+| LG-2.1 | Scoring accounting: outcome equals the persisted target; `loss_series` origins equal `comparable`; scaling outcomes up keeps the origin set | `blind5`, `blind4` outcomes | implementer | — | clean passes; fails with each witness | done `486355a`; review fixes `77990b7` (every horizon, whole series): `blind5` and its two variants fail checks 2 and 3, `blind4` and its h>1 variant fail check 1 |
 | LG-2.2 | AST ban on date literals in model, walk-forward and scoring code, with its own allow-list (not the ratchet's) | `author5` | implementer | — | clean passes; fails with `author5`; documented as a lint, not a leak test | todo |
 
 ## Sprint LG-3: tools, records and acceptance · NOT STARTED
@@ -48,12 +48,19 @@ adds about 34-37 s (pytest's clock, load average 6-9), so the new files total ab
 About 10 s is left for LG-2.1 and LG-2.2, which should be cheap. If they are not, LG-3.1 moves
 work to the exhaustive tier.
 
-After LG-2.1: `tests/test_scoring_accounting.py` takes 8.7 s at load average 9-12 and 25.3 s at
-load average 16 (pytest's clock, 2026-12-10, run alone). At load 16 the three tests themselves
-took about 13 s; the rest is import and collection. Almost all of it is check 1: the
-`real_panel.load_for("SPY", 1)` read, which is the same cached read as `test_walkforward`'s real
-tier and so is shared in a whole-suite process, plus `evaluate` on six origins. Checks 2 and 3
-take about 0.01 s each. The total is now about 200 s against the 180 s budget, before LG-2.2.
+After LG-2.1 (fix round, every horizon): two different figures, kept apart.
+- **Standalone** (pytest's clock, the file run alone, 2026-12-10, load average 4-9): 16.5 s for
+  12 tests. That includes import and collection, and four `real_panel.load_for("SPY", h)` reads
+  of about 2.3-2.8 s each.
+- **Marginal in a whole-suite process**, measured by timing the parts in one process at load
+  average 7-9: about 2 s. The four `load_for` reads are the same cached reads
+  `tests/test_coverage_real.py` makes for every horizon (and `test_walkforward`'s real tier at
+  h=1), so they are paid once per process. What this file adds is the independent targets read
+  (about 0.2 s per horizon), `evaluate` on six origins (about 0.3 s per horizon), and checks 2
+  and 3 (about 0.02 s per test).
+- The first round's figures (8.7 s and 25.3 s) were standalone times for h=1 only, at load 9-16.
+  The budget total therefore rises by about 2 s, not by the standalone time: about 193 s
+  against 180 s, before LG-2.2.
 
 The design's wording for LG-1.5 said "isolated children". As built, run B stays in the parent
 under conftest's police, and run A runs in one child. That child reads the store only at

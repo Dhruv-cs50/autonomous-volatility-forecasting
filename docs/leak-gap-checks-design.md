@@ -119,15 +119,20 @@ are cheap, so they should run on every cutoff if the measured cost allows.
   - a metamorphic test: making some outcomes much larger, while keeping them positive, must not
     change which origins are scored.
 
-  *As built (LG-2.1, `tests/test_scoring_accounting.py`):* SPY, h=1 only, where the target is
-  most heavy-tailed against its quartiles. A misalignment that shows only at h>1 is not covered.
-  - Check 1 runs the live `load_for` and `evaluate` on the three largest persisted targets and
-    the three nearest the median, not on a strided set. A strided set can miss every session a
-    cap bites on. The reference is read through `store.load_panel` directly.
-  - Checks 2 and 3 use a hand-built `Evaluation`: real outcomes (the persisted h=1 targets of
-    2020, crash included) with synthetic forecasts. `comparable` depends only on forecasts.
-  - Check 3 scales three **typical** outcomes, not the largest. An outlier filter has already
-    removed the largest, so scaling them again changes nothing and the check would pass.
+  *As built (LG-2.1, `tests/test_scoring_accounting.py`):* SPY, every horizon in `HORIZONS`.
+  - Check 1 runs the live `load_for` and `evaluate` at each horizon on the three largest
+    persisted targets and the three nearest the median, among sessions with enough history, not
+    on a strided set. A strided set can miss every session a cap bites on. The reference is read
+    through `store.load_panel` directly. Its limit: a cap inside `load_panel` itself would move
+    both sides alike.
+  - Checks 2 and 3 use a hand-built `Evaluation`: real outcomes (every persisted h=1 target,
+    2016 to 2025) with synthetic forecasts, a few of them zero so QLIKE's `comparable` is a
+    strict subset. `comparable` depends only on forecasts and not on the horizon, so the same
+    evaluation is relabelled with each horizon, and a filter keyed on the horizon still fires.
+  - Check 3 scales three **typical** outcomes by 1e6, not the largest. An outlier filter has
+    already removed the largest, so scaling them again changes nothing and the check would pass.
+  - Review variants, each caught: `blind5` with a 300-origin minimum, `blind5` only at h>1, and
+    `blind4` only at h>1.
   - Neither witness changes a persisted table (`blind4` caps at read time inside `load_for`,
     which no builder calls; `blind5` is in `compare`), so rule 2's rebuild is a no-op for both.
 - **Hindsight constants (`author5`).** No equivalence test can see a rule that reads no future
