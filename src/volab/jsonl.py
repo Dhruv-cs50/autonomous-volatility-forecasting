@@ -1,4 +1,4 @@
-"""The one append every append-only JSON-lines file in this project goes through (R235).
+"""The one append every counted or audited JSON-lines ledger in this project goes through (R235).
 
 No ``volab`` imports, so ``volab.store`` -- the bottom of the import graph -- can use it too.
 """

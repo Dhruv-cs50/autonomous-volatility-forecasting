@@ -1982,6 +1982,7 @@ OPENING_ATTRIBUTES = {
     "touch",
     "unlink",
     "dump",
+    "append_text",
 }
 
 
@@ -2022,6 +2023,7 @@ def test_only_the_sink_opens_a_path() -> None:
         ("json.dump(x, handle)\n", ".dump"),
         ("path.parent.mkdir(parents=True)\n", ".mkdir"),
         ("append_text(path, text)\n", "append_text"),
+        ("jsonl.append_text(path, text)\n", ".append_text"),
     ],
     ids=lambda value: value.strip(),
 )

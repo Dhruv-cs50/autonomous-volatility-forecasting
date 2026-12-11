@@ -1704,10 +1704,12 @@ the trial, comparison, decision and agent ledgers are now fsynced, which they we
 **Two test detectors widened, two witnesses repointed, one pin moved.** `tests/test_daily.py`'s
 `_appends_to_a_file`, which the daily ledger guards use to find writer functions, recognises an
 append only by its `open` call, so with the opens moved into `volab.jsonl` it stopped seeing every
-ledger writer (17 guard tests failed). It now also treats a call to `append_text` as an append,
+ledger writer (17 guard tests failed in `test_daily.py`; the reviewer counted 26 across `test_daily.py`
+and `test_daily_rehearsal.py` with the route removed). It now also treats a call to `append_text` as an append,
 matched by name. `tests/test_compare.py`'s R95 path scan likewise counts `append_text` as opening
 a path, and its blindness floor now requires that call in `sink.py` in place of the `.open` and
-`.mkdir` that moved out. No assertion was removed from either. The two fsync witnesses
+`.mkdir` that moved out; after review it also catches `append_text` called through its module
+(`jsonl.append_text(...)`), which the bare-name match missed. No assertion was removed from either. The two fsync witnesses
 (`test_the_start_line_is_fsynced_and_not_merely_written`, `test_the_batch_is_fsynced_and_not_merely_written`)
 patch `fsync` through `volab.jsonl` instead of `volab.daily.runlog`, which no longer imports `os`.
 `test_a_value_that_escapes_the_record_cleaning_fails_loudly` in `tests/test_evaluators_cli.py`
