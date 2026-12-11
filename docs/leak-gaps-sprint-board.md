@@ -8,7 +8,7 @@ one starts.
 nearest existing test and saying why it did not fire. "Trigger absent" is fixed in the data, not
 with a new property.
 
-## Sprint LG-1: truncation at every stage · STORIES DONE; audited 2026-12-05; closes when CI on the head is green (branch `agent/leak-gap-checks`)
+## Sprint LG-1: truncation at every stage · CLOSED 2026-12-11: audited 2026-12-05; CI green on `agent/leak-gap-checks` with R234 merged in (run `48722230694` on `0796a46`, and every run since)
 
 | Story | Goal | Witness | Role | Depends on | Acceptance | State |
 |---|---|---|---|---|---|---|
