@@ -7,15 +7,28 @@ whole point of keeping raw faithful is that a parse bug here is a rebuild rather
 
 from __future__ import annotations
 
+import ast
 import datetime as dt
+from pathlib import Path
 
 import pandas as pd
 import pytest
 from fixture_transport import FIXTURES
 
+import volab
 from volab.errors import DatasetNotFound, SchemaError
+from volab.features import build as features_build
 from volab.ingest import archive_payload, build_raw
-from volab.ingest.curate import curate_bars, curate_fred, curate_vix
+from volab.ingest.curate import (
+    BARS_DATASET,
+    FRED_DATASET,
+    UNREAD_COLUMNS,
+    VIX_DATASET,
+    curate_bars,
+    curate_fred,
+    curate_vix,
+)
+from volab.panel import EXOGENOUS_READS
 from volab.paths import Tier
 from volab.store import load_panel, write_raw
 
@@ -374,3 +387,184 @@ def test_curate_bars_rejects_rather_than_drops_a_non_session_row(synthetic_store
 
     with pytest.raises(SchemaError, match="corrupt the return series"):
         curate_bars("SPY", end=END, settings=synthetic_store.settings)
+
+
+# --- R236: a column nothing reads cannot stop curation --------------------------------------------
+#
+# The first reveal attempt died in stage A on a SPY volume of 'N/A' (R236): bars ``volume`` feeds
+# no feature, target or model, yet strict parsing of it stopped the sealed run after the look was
+# counted. A column nothing reads now curates an unparseable value to NaN; a read column is as
+# strict as ever. The guard below is what keeps "unread" true.
+
+
+def _write_raw_row(store, source: str, symbol: str, day: dt.date, **payload: str) -> None:
+    write_raw(
+        pd.DataFrame(
+            {
+                "symbol": [symbol],
+                "ts": [pd.Timestamp(f"{day} 20:00", tz="UTC")],
+                "as_of": [day],
+                "ingested_at": [pd.Timestamp(FETCHED)],
+                "source_url": ["x"],
+                "vendor_date_text": [day.strftime("%m/%d/%Y")],
+                **{name: [value] for name, value in payload.items()},
+            }
+        ),
+        source=source,
+        symbol=symbol,
+        as_of=day,
+        ingested_at=FETCHED,
+        settings=store.settings,
+    )
+
+
+_GOOD_BAR = {"open": "1.5", "high": "2.5", "low": "0.5", "close": "2.0", "volume": "1,234"}
+_GOOD_VIX = {"open": "14.5", "high": "15.5", "low": "13.5", "close": "14.8"}
+
+
+@pytest.mark.parametrize("column", ["open", "high", "low", "volume"])
+@pytest.mark.parametrize("bad", ["N/A", "", "--", "1.2.3", "$4.00"])
+def test_an_unparseable_value_in_an_unread_bars_column_curates_to_nan(
+    synthetic_store, column: str, bad: str
+) -> None:
+    first, second = SESSIONS[0], SESSIONS[1]
+    _write_raw_row(synthetic_store, "nasdaq_bars", "SPY", first, **{**_GOOD_BAR, column: bad})
+    _write_raw_row(synthetic_store, "nasdaq_bars", "SPY", second, **_GOOD_BAR)
+
+    assert curate_bars("SPY", end=END, settings=synthetic_store.settings) == 2
+    frame = _curated(synthetic_store, "bars_daily", "SPY").reset_index(drop=True)
+
+    expected = {"open": 1.5, "high": 2.5, "low": 0.5, "close": 2.0, "volume": 1234.0}
+    for name, value in expected.items():
+        assert frame[name].dtype.kind == "f", f"{name} must stay float64 across every partition"
+        assert frame[name].iloc[1] == value
+        if name == column:
+            assert pd.isna(frame[name].iloc[0])
+        else:
+            assert frame[name].iloc[0] == value
+
+
+@pytest.mark.parametrize("bad", ["N/A", "", "--"])
+def test_an_unparseable_bars_close_still_raises(synthetic_store, bad: str) -> None:
+    _write_raw_row(
+        synthetic_store, "nasdaq_bars", "SPY", SESSIONS[0], **{**_GOOD_BAR, "close": bad}
+    )
+
+    with pytest.raises(SchemaError, match="could not parse SPY close"):
+        curate_bars("SPY", end=END, settings=synthetic_store.settings)
+
+
+@pytest.mark.parametrize("column", ["open", "high", "low"])
+def test_an_unparseable_value_in_an_unread_vix_column_curates_to_nan(
+    synthetic_store, column: str
+) -> None:
+    first, second = SESSIONS[0], SESSIONS[1]
+    _write_raw_row(synthetic_store, "cboe_vix", "VIX", first, **{**_GOOD_VIX, column: "N/A"})
+    _write_raw_row(synthetic_store, "cboe_vix", "VIX", second, **_GOOD_VIX)
+
+    assert curate_vix("VIX", end=END, settings=synthetic_store.settings) == 2
+    frame = _curated(synthetic_store, "vix_family", "VIX").reset_index(drop=True)
+
+    expected = {"open": 14.5, "high": 15.5, "low": 13.5, "close": 14.8}
+    for name, value in expected.items():
+        assert frame[name].dtype.kind == "f"
+        assert frame[name].iloc[1] == value
+        if name == column:
+            assert pd.isna(frame[name].iloc[0])
+        else:
+            assert frame[name].iloc[0] == value
+
+
+def test_an_unparseable_vix_close_still_raises(synthetic_store) -> None:
+    _write_raw_row(synthetic_store, "cboe_vix", "VIX", SESSIONS[0], **{**_GOOD_VIX, "close": "N/A"})
+
+    with pytest.raises(SchemaError, match="could not parse VIX close"):
+        curate_vix("VIX", end=END, settings=synthetic_store.settings)
+
+
+def test_an_unparseable_fred_value_still_raises(synthetic_store) -> None:
+    _write_raw_row(synthetic_store, "fred", "BAA10Y", SESSIONS[0], value="N/A")
+
+    with pytest.raises(SchemaError, match="could not parse BAA10Y value"):
+        curate_fred("BAA10Y", end=END, settings=synthetic_store.settings)
+
+
+def _read_columns() -> dict[str, set[str]]:
+    """What the feature, target and model layer reads of each curated dataset."""
+    read = {
+        BARS_DATASET: set(features_build._BARS_COLUMNS),
+        VIX_DATASET: set(),
+        FRED_DATASET: set(),
+    }
+    for dataset, _, column in EXOGENOUS_READS:
+        read[dataset].add(column)
+    return read
+
+
+def _lenient_but_read() -> dict[str, set[str]]:
+    read = _read_columns()
+    return {
+        dataset: overlap
+        for dataset, lenient in UNREAD_COLUMNS.items()
+        if (overlap := set(lenient) & read[dataset])
+    }
+
+
+def test_no_lenient_column_is_read() -> None:
+    """The guard: a column curation lets go to NaN must be one nothing reads.
+
+    If a feature starts reading ``volume`` (or a VIX ``high``), this fails, and the column must
+    leave ``UNREAD_COLUMNS`` -- becoming strict again -- before the feature can land.
+    """
+    assert set(UNREAD_COLUMNS) == {BARS_DATASET, VIX_DATASET, FRED_DATASET}
+    assert _lenient_but_read() == {}
+
+
+def test_the_guard_fails_when_a_lenient_column_joins_the_read_set(monkeypatch) -> None:
+    monkeypatch.setattr(features_build, "_BARS_COLUMNS", (*features_build._BARS_COLUMNS, "volume"))
+
+    assert _lenient_but_read() == {BARS_DATASET: {"volume"}}
+
+
+def _literal_reads(paths: list[Path]) -> list[str]:
+    """Every string constant naming a lenient column, outside docstrings.
+
+    ``load_bars`` and the evaluators project their columns inline rather than through a constant,
+    so the set-based guard above cannot see a reader added that way. A literal ``"volume"``
+    anywhere past ingestion is how such a reader would have to spell it.
+    """
+    names = set().union(*UNREAD_COLUMNS.values())
+    found: list[str] = []
+    for path in paths:
+        tree = ast.parse(path.read_text())
+        docstrings = {
+            id(node.body[0].value)
+            for node in ast.walk(tree)
+            if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.body
+            and isinstance(node.body[0], ast.Expr)
+            and isinstance(node.body[0].value, ast.Constant)
+        }
+        found += [
+            f"{path.name}:{node.lineno} {node.value!r}"
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Constant) and node.value in names and id(node) not in docstrings
+        ]
+    return found
+
+
+def _past_ingestion() -> list[Path]:
+    src = Path(volab.__file__).parent
+    return sorted(path for path in src.rglob("*.py") if "ingest" not in path.relative_to(src).parts)
+
+
+def test_nothing_past_ingestion_names_a_lenient_column() -> None:
+    assert len(_past_ingestion()) > 20, "the scan must actually cover the package"
+    assert _literal_reads(_past_ingestion()) == []
+
+
+def test_the_literal_scan_catches_an_inline_read(tmp_path: Path) -> None:
+    module = tmp_path / "reader.py"
+    module.write_text('"""Reads volume."""\n\ncolumns = ("close", "volume")\n')
+
+    assert _literal_reads([module]) == ["reader.py:3 'volume'"]

@@ -273,3 +273,84 @@ record and the sentence the design says it should.
 **The remaining gap is honest and stays on the board.** `tests/carved.py`'s docstring is the place a
 reader meets the construction, and `HR-5` is marked done against these witnesses rather than
 against a script that does not exist.
+
+## R236 — A column **nothing reads** curates an unparseable vendor value to NaN, so it cannot stop the reveal; attempt 2 follows, disclosed
+
+**The user's ruling, 2026-12-14:** fix it so unread columns cannot crash the reveal, then retake as a
+disclosed attempt 2. Numbered after a scan of every `docs/**/*decisions*.md` on every local and remote
+ref found R235 the highest and R236 unused.
+
+**What attempt 1 did, and all it showed.** `VOLAB_HOLDOUT_UNLOCK=1 python -m volab.reveal take`, at
+code sha `98aaddd`, logged `reveal_open` (reveal_id `2feb24388acf018b6cc457d2bbd35fa4`) and **one**
+sealed look: raw `nasdaq_bars` SPY through 2026-10-30. Stage A's `derive_curated` → `curate_bars` →
+`_typed` → `_to_float` then raised `SchemaError: could not parse SPY volume 'N/A' on 2026-04-20 as a
+number; refusing to coerce it...`. Exit 1, no completion line, no curated or features partition
+written past `dev_end`, nothing scored. The record is `vol-lab-phase5` commit `03cc7ac`,
+`data/holdout_access.jsonl`. `_typed` parses column by column, so every SPY open/high/low/close in the
+window parsed before volume failed; the **only holdout fact seen is that one `'N/A'`** — no price, no
+return, no figure.
+
+**Root cause.** Raw keeps the vendor's strings as served and numbers are typed only at curation. For
+the holdout window curation runs only inside the sealed reveal, so a vendor placeholder in a column
+no measure reads crashed the reveal after its look was counted. Strictness there bought nothing: its
+rationale — a silent NaN flowing into every measure built on it — needs a measure that reads the column.
+
+**The fix.** `volab.ingest.curate.UNREAD_COLUMNS` names, per curated dataset, the payload columns
+nothing reads; `_typed` passes `lenient=True` to `_to_float` for those, and any unparseable string
+there (not only `'N/A'`: a narrower rule invites attempt 3 on the next placeholder) becomes
+`float("nan")` — float, never `None`, so the column stays `float64` and the store's strict scan (R28)
+is untouched. The strip rule is unchanged, so a value that parsed still parses identically. Every
+read column is exactly as strict as before.
+
+| dataset | column | rule | evidence |
+|---|---|---|---|
+| `bars_daily` | `close` | strict | `features/build.py:143` `_BARS_COLUMNS = (CLOSE_COLUMN, DISTRIBUTION_COLUMN)`; `panel.load_bars` projects `(*KEYS, close, has_distribution)`; `evaluators/__init__.py` projects `(*KEYS, close)` |
+| `bars_daily` | `open`, `high`, `low`, `volume` | lenient | no reader: no `load_panel` of `bars_daily` projects them, and no string literal of any of them exists in `src/volab` outside `ingest/` |
+| `vix_family` | `close` | strict | `panel.EXOGENOUS_READS` reads `(VIX_DATASET, VIX_SERIES, CLOSE_COLUMN)`; the features CLI and the reveal's stage B both go through it |
+| `vix_family` | `open`, `high`, `low` | lenient | no reader; `_pad_to_ohlc` already writes them as float NaN for VVIX, so NaN is a value this dataset already carries |
+| `fred_daily` | `value` | strict | `panel.EXOGENOUS_READS` reads `(FRED_DATASET, …, VALUE_COLUMN)` |
+| `nasdaq_dividends` | — | nothing parsed | `_distribution_dates` reads only `as_of`; no field is typed |
+
+The reveal's **canary** (`reveal.snapshot`) loads every column of the ten curated frames at `dev_end`,
+but only to compare before against after with `assert_frame_equal`, which counts NaN equal to NaN (the
+padded VVIX columns pass through it today). It is an equality check on dev rows, not a measure.
+
+**The guard.** `tests/test_curate.py::test_no_lenient_column_is_read` fails if any lenient column is in
+the read set derived from the constants themselves (`features.build._BARS_COLUMNS`, `panel.EXOGENOUS_READS`),
+with a red witness that adding `volume` to `_BARS_COLUMNS` trips it. Because `load_bars` and the
+evaluators project columns inline rather than through a constant, a second guard AST-scans every module
+in `src/volab` outside `ingest/` for a string constant naming a lenient column, with its own red witness.
+A feature that wants `volume` or a VIX `high` must first take it out of `UNREAD_COLUMNS`, making it
+strict again.
+
+**Figure-neutral evidence.** The dev window never held an unparseable value (curation has always
+succeeded on it), so the new path should change no byte there, and it was checked rather than assumed.
+`vol-lab-phase5/data/raw` was copied into two scratch roots; `python -m volab.ingest curate` ran over
+root A at `564d729` (before the edit) and over root B with the fix. All 10 curated `(dataset, symbol)`
+pairs — `bars_daily` SPY/QQQ/IWM, `vix_family` VIX/VIX9D/VIX1D/VVIX, `fred_daily` BAA10Y/DGS10/T10Y2Y,
+22,133 rows — were read through `load_panel` at `dev_end` and compared with
+`assert_frame_equal(check_exact=True)`: **identical**, and both roots held the same 22,126 partition
+directories. The only nulls in either are VVIX's 2,389 padded open/high/low. Features were not rebuilt
+in root B: features are a function of curated, so identical curated implies identical features, and a
+second build only costs memory on an 8 GB machine. Reads stopped at `dev_end` by construction; neither
+root gained an audit log and nothing raised `HoldoutViolation`. The scratch roots were deleted.
+
+**What attempt 2 is.** A new `take`, recorded under a new reveal_id. It is **not a first look**: the
+log already holds attempt 1's `reveal_open` and its one look, and the write-up must disclose attempt 1
+— its reveal_id, its single look and the `'N/A'` it surfaced — beside attempt 2's figures.
+
+**Residual risk.** An unparseable value in a **read** column — a QQQ/IWM/SPY close, a VIX-family
+close, a FRED value — would still stop attempt 2, by design: that is a value a measure would consume.
+Whether one exists is unknowable without a look, and nobody may open the archive or the raw parquet to
+check, because that is an unlogged look at the holdout. Also noted, not changed here: `float()` accepts
+the strings `"nan"` and `"inf"`, so a vendor serving `"NaN"` in a strict column would pass today.
+
+**Follow-up.** Validate the numeric parse at **fetch time**, on the write path, with this same
+read/unread split, so the next window refuses a bad payload before any `take` exists to be spent on it.
+
+**Relation to R28** (`docs/superpowers/phase1-decisions.md`). R28 kept `store._scan` strict — no
+`union_by_name` — because a bars file that **lost `volume`** to a parse bug must raise rather than unify
+as NULL. That still holds: a lenient column is never dropped, renamed or retyped, so every file keeps
+the same schema and the scan stays strict. What changes is a **value** inside a present column, in a
+column nothing reads — the same explicit-null precedent `_pad_to_ohlc` set for VVIX. A missing column
+is a lost column and still fails loudly; a missing value nobody reads is data the vendor did not have.
