@@ -3,7 +3,8 @@
 Curation is the only place strings become numbers, and the rule throughout is **fail loudly**.
 A close that quietly became ``NaN`` would propagate into every realized measure built on it and
 show up as a plausible-looking number much later; the reason raw is kept faithful is precisely
-so that a parse bug found in a later phase is a rebuild rather than destroyed history.
+so that a parse bug found in a later phase is a rebuild rather than destroyed history. The one
+exception is a column nothing reads (``UNREAD_COLUMNS``), where that reason cannot apply (R236).
 
 Two checks beyond typing:
 
@@ -23,6 +24,7 @@ touches Parquet. ``end`` is always the caller's and never exceeds ``dev_end``.
 from __future__ import annotations
 
 import datetime as dt
+import math
 from typing import Any, cast
 
 import pandas as pd
@@ -39,6 +41,15 @@ VIX_DATASET = "vix_family"
 FRED_DATASET = "fred_daily"
 # The payload every ``vix_family`` partition carries, in the order the vendor lays it out.
 _VIX_PAYLOAD: tuple[str, ...] = ("open", "high", "low", "close")
+# Payload columns no feature, target or model reads: those read only a bars close and each
+# exogenous series' close or value. An unparseable vendor value in one of these curates to NaN
+# instead of raising, because the reason to be strict -- a silent NaN flowing into a measure --
+# cannot arise where no measure reads (R236). ``tests/test_curate.py`` guards "nothing reads".
+UNREAD_COLUMNS: dict[str, frozenset[str]] = {
+    BARS_DATASET: frozenset({"open", "high", "low", "volume"}),
+    VIX_DATASET: frozenset({"open", "high", "low"}),
+    FRED_DATASET: frozenset(),
+}
 
 
 def _as_date(value: object) -> dt.date:
@@ -60,7 +71,13 @@ def _as_date(value: object) -> dt.date:
 
 
 def _to_float(
-    value: object, *, column: str, symbol: str, as_of: dt.date, strip: str = ","
+    value: object,
+    *,
+    column: str,
+    symbol: str,
+    as_of: dt.date,
+    strip: str = ",",
+    lenient: bool = False,
 ) -> float:
     """Parse a vendor number, stripping only what that field legitimately contains.
 
@@ -69,25 +86,41 @@ def _to_float(
     raises. It is narrow per field rather than a blanket "remove punctuation" because bars
     carry thousands separators in volume and no currency symbol at all, so a ``$`` in a price
     means the vendor changed format -- which must fail loudly here, not be quietly absorbed.
+
+    ``float`` also accepts ``"nan"`` and ``"inf"``, so a strict column refuses a non-finite result
+    too (R236): a vendor ``"NaN"`` close would otherwise drop origins from scoring in silence.
+
+    ``lenient`` is for a column in ``UNREAD_COLUMNS`` only: there the value becomes NaN instead.
     """
     text = str(value).strip().translate(str.maketrans("", "", strip))
     try:
-        return float(text)
+        number = float(text)
     except ValueError:
-        raise SchemaError(
-            f"could not parse {symbol} {column} {value!r} on {as_of} as a number; refusing to "
-            "coerce it, because a silent NaN here would propagate into every measure built on it"
-        ) from None
+        number = math.nan
+    if lenient or math.isfinite(number):
+        return number  # float NaN, never None: the column must stay float64
+    raise SchemaError(
+        f"could not parse {symbol} {column} {value!r} on {as_of} as a number; refusing to "
+        "coerce it, because a silent NaN here would propagate into every measure built on it"
+    )
 
 
 def _typed(
-    frame: pd.DataFrame, columns: tuple[str, ...], *, symbol: str, strip: str = ","
+    frame: pd.DataFrame,
+    columns: tuple[str, ...],
+    *,
+    dataset: str,
+    symbol: str,
+    strip: str = ",",
 ) -> pd.DataFrame:
     out = frame.copy()
     out["as_of"] = [_as_date(value) for value in out["as_of"]]
     for column in columns:
+        lenient = column in UNREAD_COLUMNS[dataset]
         out[column] = [
-            _to_float(value, column=column, symbol=symbol, as_of=as_of, strip=strip)
+            _to_float(
+                value, column=column, symbol=symbol, as_of=as_of, strip=strip, lenient=lenient
+            )
             for value, as_of in zip(out[column], out["as_of"], strict=True)
         ]
     return out
@@ -189,7 +222,7 @@ def curate_bars(
         settings=resolved,
     )
     _reject_non_sessions(raw, symbol=symbol, settings=resolved)
-    frame = _typed(raw, BARS_COLUMNS, symbol=symbol)
+    frame = _typed(raw, BARS_COLUMNS, dataset=BARS_DATASET, symbol=symbol)
     distributions = _distribution_dates(
         symbol, end=end, settings=resolved, allow_holdout=allow_holdout
     )
@@ -260,7 +293,7 @@ def curate_vix(
     if raw.empty:
         raise DatasetNotFound(f"cboe_vix/{series} has no rows on an XNYS session up to {end}")
     present = tuple(name for name in _VIX_PAYLOAD if name in raw.columns)
-    frame = _pad_to_ohlc(_typed(raw, present, symbol=series), series=series)
+    frame = _pad_to_ohlc(_typed(raw, present, dataset=VIX_DATASET, symbol=series), series=series)
     return _write_partitions(frame, dataset=VIX_DATASET, symbol=series, settings=resolved)
 
 
@@ -285,5 +318,5 @@ def curate_fred(
     raw = _drop_non_sessions(raw, symbol=series, settings=resolved)
     if raw.empty:
         raise DatasetNotFound(f"fred/{series} has no rows on an XNYS session up to {end}")
-    frame = _typed(raw, ("value",), symbol=series)
+    frame = _typed(raw, ("value",), dataset=FRED_DATASET, symbol=series)
     return _write_partitions(frame, dataset=FRED_DATASET, symbol=series, settings=resolved)
