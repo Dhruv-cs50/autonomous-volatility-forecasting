@@ -287,8 +287,9 @@ sealed look: raw `nasdaq_bars` SPY through 2026-10-30. Stage A's `derive_curated
 number; refusing to coerce it...`. Exit 1, no completion line, no curated or features partition
 written past `dev_end`, nothing scored. The record is `vol-lab-phase5` commit `03cc7ac`,
 `data/holdout_access.jsonl`. `_typed` parses column by column, so every SPY open/high/low/close in the
-window parsed before volume failed; the **only holdout fact seen is that one `'N/A'`** — no price, no
-return, no figure.
+window parsed before volume failed; the **only holdout value seen is that one `'N/A'`** — no price, no
+return, no figure. (That SPY's prices parsed, and its sessions passed the calendar check, are
+holdout facts too, but carry no number.)
 
 **Root cause.** Raw keeps the vendor's strings as served and numbers are typed only at curation. For
 the holdout window curation runs only inside the sealed reveal, so a vendor placeholder in a column
@@ -354,3 +355,19 @@ as NULL. That still holds: a lenient column is never dropped, renamed or retyped
 the same schema and the scan stays strict. What changes is a **value** inside a present column, in a
 column nothing reads — the same explicit-null precedent `_pad_to_ohlc` set for VVIX. A missing column
 is a lost column and still fails loudly; a missing value nobody reads is data the vendor did not have.
+
+**Added after review (2026-12-14): a strict column also refuses a non-finite number.** `float()`
+accepts `"nan"`, `"NaN"`, `"inf"` and `"-inf"`, so before this a vendor `"NaN"` close would curate to
+NaN, slip past the features' `close <= 0` check, and drop holdout origins from scoring in silence --
+the harm strictness exists to prevent. `_to_float` now raises `SchemaError` on a non-finite result in
+any read column; unread columns are unchanged. Figure-neutral: read before adding it, at `dev_end`,
+every read column of the canary's ten frames (22,133 rows) held **zero** non-finite values, so no
+dev value takes the new branch. The cost is one more way attempt 2 can stop -- a `"NaN"` in a read
+column -- which is preferred to a silently wrong figure.
+
+**The canary, checked before attempt 2 (2026-12-14).** The reveal's canary compares the live curated
+store (`before`) with stage A's fresh curation (`after`); attempt 1 never reached that comparison. A
+free run of the same `snapshot` and `compare_snapshots` at `dev_end`, live store in `vol-lab-phase5`
+against a fresh `curate` from its raw into a scratch root (code at `main`, figure-identical to this fix
+on dev as shown above), found **no difference** in all ten pairs, 22,133 rows. So `canary_disagrees`
+is not expected to fire from a stale store.

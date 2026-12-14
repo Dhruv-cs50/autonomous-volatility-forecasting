@@ -24,6 +24,7 @@ touches Parquet. ``end`` is always the caller's and never exceeds ``dev_end``.
 from __future__ import annotations
 
 import datetime as dt
+import math
 from typing import Any, cast
 
 import pandas as pd
@@ -86,18 +87,22 @@ def _to_float(
     carry thousands separators in volume and no currency symbol at all, so a ``$`` in a price
     means the vendor changed format -- which must fail loudly here, not be quietly absorbed.
 
+    ``float`` also accepts ``"nan"`` and ``"inf"``, so a strict column refuses a non-finite result
+    too (R236): a vendor ``"NaN"`` close would otherwise drop origins from scoring in silence.
+
     ``lenient`` is for a column in ``UNREAD_COLUMNS`` only: there the value becomes NaN instead.
     """
     text = str(value).strip().translate(str.maketrans("", "", strip))
     try:
-        return float(text)
+        number = float(text)
     except ValueError:
-        if lenient:
-            return float("nan")  # float NaN, never None: the column must stay float64
-        raise SchemaError(
-            f"could not parse {symbol} {column} {value!r} on {as_of} as a number; refusing to "
-            "coerce it, because a silent NaN here would propagate into every measure built on it"
-        ) from None
+        number = math.nan
+    if lenient or math.isfinite(number):
+        return number  # float NaN, never None: the column must stay float64
+    raise SchemaError(
+        f"could not parse {symbol} {column} {value!r} on {as_of} as a number; refusing to "
+        "coerce it, because a silent NaN here would propagate into every measure built on it"
+    )
 
 
 def _typed(

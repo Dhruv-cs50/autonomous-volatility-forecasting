@@ -444,7 +444,8 @@ def test_an_unparseable_value_in_an_unread_bars_column_curates_to_nan(
             assert frame[name].iloc[0] == value
 
 
-@pytest.mark.parametrize("bad", ["N/A", "", "--"])
+# "nan" and "inf" parse as floats, so they are refused by a finiteness check, not by float() (R236).
+@pytest.mark.parametrize("bad", ["N/A", "", "--", "nan", "NaN", "inf", "-inf"])
 def test_an_unparseable_bars_close_still_raises(synthetic_store, bad: str) -> None:
     _write_raw_row(
         synthetic_store, "nasdaq_bars", "SPY", SESSIONS[0], **{**_GOOD_BAR, "close": bad}
@@ -560,7 +561,10 @@ def _past_ingestion() -> list[Path]:
 
 def test_nothing_past_ingestion_names_a_lenient_column() -> None:
     assert len(_past_ingestion()) > 20, "the scan must actually cover the package"
-    assert _literal_reads(_past_ingestion()) == []
+    assert _literal_reads(_past_ingestion()) == [], (
+        "a lenient column name appears past ingestion: if it is a curated read, the column is not "
+        "unread and must leave UNREAD_COLUMNS; if it is an ordinary word, allowlist it in this scan"
+    )
 
 
 def test_the_literal_scan_catches_an_inline_read(tmp_path: Path) -> None:
