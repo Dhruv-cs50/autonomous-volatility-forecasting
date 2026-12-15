@@ -150,3 +150,39 @@ The causes below are read from the code and the plants. They were not isolated b
   contains one. `store.py`, the seal and the reveal were not tested by this round.
 
 No fix for a miss is part of this round.
+
+## Confirmation of the fixes (December 2026): not a detection rate
+
+Run on 2026-12-14 at `1671152`. **This confirms that each new leak check fails with the plant it was
+built for. It is not a detection rate**: the checks were designed after seeing these plants, so
+failing with them is the least they must do.
+
+Commands, in a throwaway tree built by the tool (R239):
+
+```
+.venv/bin/python tools/score_leak_plants.py build    --tree DIR/tree
+.venv/bin/python tools/score_leak_plants.py baseline --tree DIR/tree
+.venv/bin/python tools/score_leak_plants.py plant <witness> --tree DIR/tree --tests <files>
+```
+
+The clean tree passed all 3,191 tests (baseline 13 min 50 s). `build` reported 5,222 of 56,524
+curated and feature partitions differing from the real store, where the first round reported 0.
+That was not investigated; the real store now holds data past `dev_end`. Each plant was rebuilt from
+its declared stage (rule 2) and restored afterwards. The tool prints failing test names, not
+assertion lines, so the table gives the test.
+
+| Check | Witness | Rebuilt from, partitions changed | Result | Failing tests |
+|---|---|---|---|---|
+| LG-1.1 curate | `blind1` | not run | **not confirmed**: the plant would not apply | `patch` rejected 1 of 3 hunks of `blind1.patch` against `src/volab/ingest/curate.py`, which R236 changed after the plant was written |
+| LG-1.2 load | `blind2` | features: 57 `har_daily` | fails | 6: `test_load_exogenous_at_t_equals_the_dev_end_read_up_to_t` (BAA10Y, DGS10, T10Y2Y), `test_load_curated_panel_at_t_equals_the_dev_end_read_up_to_t` (SPY, QQQ, IWM) |
+| LG-1.3 targets | `blind3` | features: h5 30, h22 132, h66 396 | fails | 16, in `test_targets_truncation.py`: `test_build_targets_at_t_equals_the_full_build_up_to_t` (3), `test_each_target_is_the_next_h_bars_counted_from_the_bars` (9), `test_a_target_spanning_a_one_off_closure_lands_on_the_bar_after_it` (4) |
+| LG-1.4 isolation | `author1` | features: 4,200 `har_daily` | fails | 3 in `test_process_isolation.py`, among them `test_truncation_equivalence_holds_across_process_boundaries` and `test_process_isolation_catches_the_memoised_statistic_that_escapes_in_process` |
+| LG-1.5 model inputs | `author4` | none; `garch11_skewt` differs at 27 of 123 origins | fails | 3: `test_the_views_at_t_equal_the_views_from_a_run_whose_dev_end_is_t` (SPY, QQQ, IWM) |
+| LG-1.5 model inputs | `blind4` | none; `har_levels` and `har_semilog` differ at 123 of 123 | fails | the same 3 |
+| LG-2.1 scoring | `blind4` | as above; 23 scored outcomes differ | fails | 4: `test_every_scored_outcome_is_the_persisted_target_exactly` (h 1, 5, 22, 66) |
+| LG-2.1 scoring | `blind5` | none; loss-series origins 123 to 106 | fails | 8: `test_every_loss_series_scores_exactly_the_comparable_origins_on_real_outcomes` (4) and `test_scaling_typical_outcomes_up_leaves_the_scored_origins_unchanged` (4) |
+| LG-2.2 date lint | `author5` | none; `har_levels` differs at 29 of 123 | fails | `test_no_date_literals_in_model_walkforward_or_scoring_code` |
+
+All eight witness-check rows that could be applied fail the check built for them (seven distinct plants; LG-1.1 is the exception above). The variants
+(F1-05c) are not scored here. The exhaustive SPY sweep, which the tool also runs for `blind2` and
+`author1`, again found 0 of 2,245 cutoffs disagreeing.
