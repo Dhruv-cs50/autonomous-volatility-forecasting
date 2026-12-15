@@ -18,9 +18,9 @@ The LG stories' own rows stay on `docs/leak-gaps-sprint-board.md`; this board tr
 | id | story | role | depends on | acceptance | state |
 |---|---|---|---|---|---|
 | F1-01 | LG-2.2: AST ban on date literals in model, walk-forward and scoring code, with its own allow-list | implementer | — | clean passes; fails with `author5`; documented as a lint, not a leak test | done `8c83411` (verified: passes clean, fails with `author5`; 0.4 s) |
-| F1-02 | `agent/sprintlog.py`'s `_append_event` writes through `volab.jsonl.append_text` (R235), keeping its fsync and serialise-first behaviour | implementer | — | a torn final line is followed by a parseable record; existing sprintlog tests pass | in progress |
-| F1-03 | Replace the guard at `tests/test_truncation_equivalence.py:615` (no duplicate `(symbol, ts)` in curated bars), which cannot fail because curation already deduplicates, with a check that can | implementer | — | the new check fails on a planted second vintage | in progress |
-| F1-04 | LG-3.1: exhaustive tiers in `tools/sweep_truncation.py --stage`; README corrections; decisions | implementer | F1-01 | each tier prints a count | todo |
+| F1-02 | `agent/sprintlog.py`'s `_append_event` writes through `volab.jsonl.append_text` (R235), keeping its fsync and serialise-first behaviour | implementer | — | a torn final line is followed by a parseable record; existing sprintlog tests pass | done `1a0b14e` (torn-tail test fails before, passes after) |
+| F1-03 | Replace the guard at `tests/test_truncation_equivalence.py:615` (no duplicate `(symbol, ts)` in curated bars), which cannot fail because curation already deduplicates, with a check that can | implementer | — | the new check fails on a planted second vintage | done `ea28a60` (reuses `vintage_violations`; fired on a planted later `as_of`) |
+| F1-04 | LG-3.1: exhaustive tiers in `tools/sweep_truncation.py --stage`; README corrections; decisions | implementer | F1-01 | each tier prints a count | in progress |
 | F1-05 | LG-3.2: acceptance, whole suite with measured time, witnesses rescored | delivery-auditor | F1-04 | results recorded as confirmation | todo |
 
 ## Sprint F2: build A (matched implied-vol indices)
