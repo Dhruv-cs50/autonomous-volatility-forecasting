@@ -23,7 +23,7 @@ with a new property.
 | Story | Goal | Witness | Role | Depends on | Acceptance | State |
 |---|---|---|---|---|---|---|
 | LG-2.1 | Scoring accounting: outcome equals the persisted target; `loss_series` origins equal `comparable`; scaling outcomes up keeps the origin set | `blind5`, `blind4` outcomes | implementer | — | clean passes; fails with each witness | done `486355a`; review fixes `77990b7` (every horizon, whole series): `blind5` and its two variants fail checks 2 and 3, `blind4` and its h>1 variant fail check 1 |
-| LG-2.2 | AST ban on date literals in model, walk-forward and scoring code, with its own allow-list (not the ratchet's) | `author5` | implementer | — | clean passes; fails with `author5`; documented as a lint, not a leak test | todo |
+| LG-2.2 | AST ban on date literals in model, walk-forward and scoring code, with its own allow-list (not the ratchet's) | `author5` | implementer | — | clean passes; fails with `author5`; documented as a lint, not a leak test | done (b54e093) |
 
 ## Sprint LG-3: tools, records and acceptance · NOT STARTED
 

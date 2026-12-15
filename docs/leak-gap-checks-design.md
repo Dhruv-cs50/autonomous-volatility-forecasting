@@ -140,6 +140,10 @@ are cheap, so they should run on every cutoff if the measured cost allows.
   scoring code, with its own short allow-list. **This is a lint against hard-coded dates, not a
   leak test.** A hindsight choice written any other way, such as a tuned threshold, stays uncaught,
   and the write-up must say so. It does not touch the holdout ratchet's `ALLOWED`.
+  *As built (LG-2.2):* `tests/test_no_date_literals.py` scans every `.py` under `models`,
+  `walkforward`, `evaluators` and `compare`. Its own allow-list holds three entries, the CLI
+  `dt.date(2021, 1, 4)` default first origin in each `__main__.py`; a second test fails if an entry
+  goes stale. About 0.3 s.
 
 ## Not every commit
 
