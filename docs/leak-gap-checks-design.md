@@ -37,16 +37,35 @@ stages it must cover:
 
 1. **Curate** (raw to curated). `curate_bars`, `curate_vix` and `curate_fred` already take `end`
    and read raw through the policed, bounded `load_panel`, so no new raw read is needed. Run each
-   with `end = t` and with `end = dev_end`, each into its own scratch store, and compare the rows
-   up to `t`.
+   with `end = t` and with `end = dev_end`, and compare the rows up to `t`.
+   *As built (LG-1.1):* nothing is written to a scratch store. Each frame that `_write_partitions`
+   would write is captured instead. Raw is read once at `dev_end`, and each run for a cutoff is
+   served that frame cut to `as_of <= t`. A real bounded read takes about 0.23 s, so about 110
+   cutoffs × 10 series would have taken about 4 minutes on every commit. A separate test checks
+   at several cutoffs that serving matches the real `load_panel(end = t)`. A guard checks that
+   raw holds no revised vintage, which would make serving differ from the store.
 2. **Load** (curated to panel). `load_exogenous(end = t)` and `load_curated_panel(end = t)` must
    equal the `dev_end` read restricted to rows up to `t`.
+   *As built (LG-1.2):* as in LG-1.1, the curated tier is read once at `dev_end` and served
+   from memory, by replacing the `load_panel` that `volab.panel` uses.
+   - A faithfulness test compares the served data with real bounded reads. It uses cutoffs
+     before `dev_end`, including every FRED gap.
+   - A vintage guard that can fail checks for revised rows.
+   - The panel sweep takes every cutoff kind from every source.
 3. **Targets.** Two checks:
    - `build_targets` on returns cut at `t` must give the same rows, for every row whose `as_of` is
      at most `t`.
    - An independent recount: each target's `as_of` must be the date of the h-th bar after its
      base session, counted from the bars and not from the calendar, and its value must be the
      sum over exactly those bars.
+   *As built (LG-1.3):*
+   - The truncation side cuts the **bars** and re-derives returns through `_target_panel`, so the
+     step from prices to returns is covered too.
+   - The recount computes log returns from closes itself and checks adjacency against the
+     calendar's session list. It does not use `nth_session_after`.
+   - Values are compared at a relative tolerance of 1e-9 with no absolute floor. This absorbs a
+     measured rounding dependence of about 1e-12 on later returns in `forward_rv_proxy`, which is
+     recorded on the board.
 4. **Model inputs.** For an origin `t`, run the pipeline through `load_for` twice:
    - once with a copy of `Settings` whose `dev_end` is `t`;
    - once as normal.
@@ -57,11 +76,30 @@ stages it must cover:
    - The copy may only move `dev_end` earlier. The check asserts that `t` is at most the real
      `dev_end`.
    - `load_for` gains no `end` parameter. Its docstring explains why it has none.
+   *As built (LG-1.5):* an in-process version was rejected in review, because a memo filled by
+   the `dev_end` run hid a leak from the run at `t`.
+   - Run B (`dev_end`) stays in the pytest process, under conftest's police.
+   - Run A runs in **one isolated child** that starts before any parent read at `dev_end`. It
+     reads the store only at `t < dev_end` and polices its own reads (no unlock key, no
+     `allow_holdout`, no `end` past `t`). It writes nothing (LG-1.4's hook is armed) and
+     returns its views as a pickle on stdout.
+   - This is a deliberate, recorded exception to "a child never reads the store".
+   - A cache left on disk by an *earlier* process at a fixed path remains LG-1.4's recorded
+     limit.
 5. **On-disk state.** Each build in a truncation check runs in its own process with an empty temp
    folder, home and working directory, and an environment limited to an allow-list.
    - An audit hook (`sys.addaudithook`) in that process refuses any file opened for writing
      outside the scratch store.
-   - This covers the whole class of hidden caches, not just one file name.
+   - This covers the whole class of hidden caches that are *written during a build*, not just
+     one file name.
+   - *As built (LG-1.4):* the hook refuses every write, not only those outside a scratch store,
+     because a feature build writes nothing. **Known limits, recorded rather than closed:**
+     - Reads are allowed. A cache at a fixed or package-relative path (for example `/tmp`)
+       that an unhooked process seeded earlier is read silently, and the hook never fires.
+     - I/O done inside C extensions emits no audit event. Measured examples:
+       `pyarrow.parquet.write_table` and `shelve`/`dbm`.
+     - The synthetic panel has no late-starting series. So a cache that only fills values for
+       sessions before a series begins changes no value there, and only the hook can catch it.
 
 **Choosing cutoffs.** Most checks sample their cutoffs, so every check also includes "awkward"
 cutoffs picked by general rules:
@@ -80,6 +118,23 @@ are cheap, so they should run on every cutoff if the measured cost allows.
   - the origins in `loss_series` must equal `evaluation.comparable(loss)`;
   - a metamorphic test: making some outcomes much larger, while keeping them positive, must not
     change which origins are scored.
+
+  *As built (LG-2.1, `tests/test_scoring_accounting.py`):* SPY, every horizon in `HORIZONS`.
+  - Check 1 runs the live `load_for` and `evaluate` at each horizon on the three largest
+    persisted targets and the three nearest the median, among sessions with enough history, not
+    on a strided set. A strided set can miss every session a cap bites on. The reference is read
+    through `store.load_panel` directly. Its limit: a cap inside `load_panel` itself would move
+    both sides alike.
+  - Checks 2 and 3 use a hand-built `Evaluation`: real outcomes (every persisted h=1 target,
+    2016 to 2025) with synthetic forecasts, a few of them zero so QLIKE's `comparable` is a
+    strict subset. `comparable` depends only on forecasts and not on the horizon, so the same
+    evaluation is relabelled with each horizon, and a filter keyed on the horizon still fires.
+  - Check 3 scales three **typical** outcomes by 1e6, not the largest. An outlier filter has
+    already removed the largest, so scaling them again changes nothing and the check would pass.
+  - Review variants, each caught: `blind5` with a 300-origin minimum, `blind5` only at h>1, and
+    `blind4` only at h>1.
+  - Neither witness changes a persisted table (`blind4` caps at read time inside `load_for`,
+    which no builder calls; `blind5` is in `compare`), so rule 2's rebuild is a no-op for both.
 - **Hindsight constants (`author5`).** No equivalence test can see a rule that reads no future
   data. The best available is an AST check that bans date literals in model, walk-forward and
   scoring code, with its own short allow-list. **This is a lint against hard-coded dates, not a
@@ -91,7 +146,9 @@ are cheap, so they should run on every cutoff if the measured cost allows.
 - The added per-commit tests should cost at most about 3 minutes on top of the suite's current 18
   minutes. Each story measures this.
 - Exhaustive tiers go in `tools/sweep_truncation.py` behind `--stage`, as the current
-  `--exhaustive` does.
+  `--exhaustive` does. *As built (LG-1.1):* the curate tier is a test switched on by an
+  environment variable (`VOLAB_CURATE_EXHAUSTIVE=1`), following `VOLAB_PIT_EXHAUSTIVE`'s house
+  style. LG-3.1 decides whether `--stage curate` wraps it.
 - The README is corrected on two points:
   - the sweep's default is SPY only;
   - a clean sweep says nothing about the stages before the panel is loaded.
