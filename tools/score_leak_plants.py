@@ -272,6 +272,10 @@ def build(tree: Path) -> None:
     run(tree, "git", "remote", "remove", "origin")
     (tree / MARKER).touch()
     removed = sum(prune_payload(p) for p in sorted(tree.glob("data/vendor_payloads/*/*/*.gz")))
+    # R239: the audit log is tracked since the 2026-12-14 reveal. It records reads, holds no market
+    # data, and require_safe still refuses any tree that keeps it, so the clone drops it here.
+    if (tree / "data" / "holdout_access.jsonl").exists():
+        run(tree, "git", "rm", "-q", "data/holdout_access.jsonl")
     run(tree, "git", "add", "-A", "data/vendor_payloads", MARKER)
     identity = ("-c", "user.name=throwaway", "-c", "user.email=throwaway@example.invalid")
     run(tree, "git", *identity, "commit", "-qm", "throwaway: sealed rows removed")
@@ -302,7 +306,7 @@ def baseline(tree: Path) -> None:
     (tree.parent / "baseline.json").write_text(json.dumps(failing))
 
 
-def plant(tree: Path, name: str, *, full: bool) -> None:
+def plant(tree: Path, name: str, *, full: bool, tests: Sequence[str] = ()) -> None:
     ignored = set(json.loads((tree.parent / "baseline.json").read_text()))
     restore(tree)
     patch = PLANT_DIR / f"{name}.patch"
@@ -328,7 +332,7 @@ def plant(tree: Path, name: str, *, full: bool) -> None:
         rebuild(tree, stage)
         moved_by_dataset = dict(sorted(changed_partitions(tree).items()))
         print(f"live: rebuilt from {stage}; partitions changed: {moved_by_dataset}")
-    failing, summary = pytest(tree, () if full else TARGETED)
+    failing, summary = pytest(tree, () if full else (tuple(tests) or TARGETED))
     caught = [test for test in failing if test not in ignored]
     print(f"{'whole suite' if full else 'targeted files'}: {summary}; noticed by {len(caught)}")
     for test in caught:
@@ -346,6 +350,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("name", nargs="?", choices=tuple(REBUILD_FROM))
     parser.add_argument("--tree", type=Path, required=True)
     parser.add_argument("--full", action="store_true", help="the whole suite, not TARGETED")
+    parser.add_argument(
+        "--tests", nargs="+", default=(), help="these test files instead of TARGETED (R239)"
+    )
     arguments = parser.parse_args(argv)
     tree = arguments.tree.resolve()
     if arguments.command == "build":
@@ -357,7 +364,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     elif arguments.name is None:
         parser.error("plant needs a name")
     else:
-        plant(tree, arguments.name, full=arguments.full)
+        plant(tree, arguments.name, full=arguments.full, tests=arguments.tests)
     return 0
 
 

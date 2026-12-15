@@ -1751,3 +1751,30 @@ earlier process (LG-1.4's recorded limit) are other checks. The load panel's str
 the union. Disagreement counts are per kind, so a cutoff in two kinds can count twice; with zero
 disagreements this does not matter. The 10m54s targets run slightly exceeded the 10 minute budget
 the story set.
+
+## R239 — The leak-plant tool's throwaway clone drops the holdout audit log, now tracked, before its safety check
+
+**The user's ruling, 2026-12-15.** Asked: "Allow this change to the tool? The throwaway clone would
+delete data/holdout_access.jsonl before its safety check; the post-dev_end rows are still stripped
+and checked." Answered: "Allow, run F1-05b and c". Before taking the number, `git grep` for R239
+across every local and remote ref found no use.
+
+**Why.** `tools/score_leak_plants.py` was written while the holdout was sealed. Its `require_safe`
+refuses any tree holding `data/holdout_access.jsonl`, because a log there then meant sealed reads
+had happened in that tree. Since the 2026-12-14 reveal the log has been tracked on `main` (`fed9bca`),
+so every clone carried it. `build` then refused before LG-3.2's witness re-scoring could start. The
+log records which reads happened; it holds no market data.
+
+**The change.**
+- `build` now runs `git rm` on the log in the throwaway clone, in the same throwaway commit that strips
+  every payload row past `dev_end`.
+- `require_safe` is **unchanged**:
+  - a tree that still holds the log is still refused;
+  - a partition past `dev_end` is still refused;
+  - the in-interpreter check still runs before each plant and after each rebuild.
+- `plant` gains `--tests <files...>`, which runs those files instead of `TARGETED`. That way the LG
+  checks, which postdate `TARGETED`, run under each witness with a command that reproduces the
+  result. `TARGETED` and its default are unchanged.
+
+The change was made by the manager, who received the ruling directly. The auditor declined to act on
+a relayed approval, which is the behaviour the project asks of subagents.
