@@ -29,12 +29,26 @@ Three tiers, matching the log's table:
 
     uv run --locked python tools/sweep_truncation.py --tier synthetic --plant e1
     uv run --locked python tools/sweep_truncation.py --tier real --exhaustive
+
+**The default is SPY only, and the tiers above start at the loaded panel.** A clean sweep says
+nothing about the stages before it. ``--stage {curate,load,targets,views}`` covers those: it runs
+that stage's per-commit truncation test (``tests/test_curate_truncation.py``,
+``test_load_truncation.py``, ``test_targets_truncation.py``, ``test_model_input_truncation.py``)
+with its ``VOLAB_*_EXHAUSTIVE`` variable set, so every session of the dev window is a cutoff, and
+prints "N of M cutoffs identical" per series from the tally those tests record. It is a wrapper
+over pytest, not a second copy of the comparison, so it runs under conftest's holdout police.
+``--stride N`` thins the exhaustive set to every N-th session for a run that would be too long;
+the printed line then says so. ``--tier``, ``--exhaustive`` and ``--plant`` do not apply to it.
+
+    uv run --locked python tools/sweep_truncation.py --stage curate
+    uv run --locked python tools/sweep_truncation.py --stage views --stride 10
 """
 
 from __future__ import annotations
 
 import argparse
 import inspect
+import os
 import time
 from collections.abc import Sequence
 
@@ -48,6 +62,63 @@ from volab.panel import as_of_dates, load_curated_panel
 from volab.sessions import get_calendar, sessions_between
 
 PLANTS = ("none", "e1", "unconditional")
+
+# stage -> (test file, test functions, the variable that makes its sweep exhaustive)
+STAGES = {
+    "curate": (
+        "test_curate_truncation",
+        ("test_curation_at_t_equals_curation_at_dev_end_up_to_t",),
+        "VOLAB_CURATE_EXHAUSTIVE",
+    ),
+    "load": (
+        "test_load_truncation",
+        (
+            "test_load_exogenous_at_t_equals_the_dev_end_read_up_to_t",
+            "test_load_curated_panel_at_t_equals_the_dev_end_read_up_to_t",
+        ),
+        "VOLAB_LOAD_EXHAUSTIVE",
+    ),
+    "targets": (
+        "test_targets_truncation",
+        ("test_build_targets_at_t_equals_the_full_build_up_to_t",),
+        "VOLAB_TARGETS_EXHAUSTIVE",
+    ),
+    "views": (
+        "test_model_input_truncation",
+        ("test_the_views_at_t_equal_the_views_from_a_run_whose_dev_end_is_t",),
+        "VOLAB_VIEWS_EXHAUSTIVE",
+    ),
+}
+
+
+def run_stage(stage: str, stride: int) -> int:
+    """One stage's truncation test over every session (or every ``stride``-th), counted."""
+    import pytest
+
+    module, functions, variable = STAGES[stage]
+    os.environ[variable] = "1"
+    os.environ["VOLAB_SWEEP_STRIDE"] = str(stride)
+    rules = test_module("cutoff_rules")
+    started = time.perf_counter()
+    code = pytest.main(
+        [
+            "-q",
+            "--tb=short",
+            "-p",
+            "no:cacheprovider",
+            *(f"tests/{module}.py::{f}" for f in functions),
+        ]
+    )
+    note(f"stage {stage} took {time.perf_counter() - started:.1f}s")
+    heading(f"STAGE {stage.upper()}, EXHAUSTIVE" + (f", STRIDE {stride}" if stride > 1 else ""))
+    for label, total, found in rules.TALLY:
+        print(f"{label}: {total - len(found)} of {total} cutoffs identical")
+        for line in found[:3]:
+            print(f"  disagrees: {line}")
+    # A run that tallied nothing proves nothing; a non-zero pytest exit with a clean tally is a
+    # failure of some other assertion in the same test.
+    return 1 if code != 0 or not rules.TALLY else 0
+
 
 # The marker ``tools/e1_plant.patch`` writes into the source it plants.
 PLANT_MARKER = "E1 PLANT"
@@ -76,8 +147,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         default="none",
         help="install a forward peek over build's own binding; 'none' sweeps the tree as it is",
     )
+    parser.add_argument(
+        "--stage",
+        choices=tuple(STAGES),
+        help="a stage before the panel is loaded (or the model inputs after it), swept over every "
+        "session; replaces --tier",
+    )
+    parser.add_argument("--stride", type=int, default=1, help="with --stage: every N-th session")
     parser.add_argument("--symbol", default="SPY", help="the subject symbol (default SPY)")
     arguments = parser.parse_args(argv)
+    if arguments.stage:
+        return run_stage(arguments.stage, arguments.stride)
 
     equivalence = test_module("test_truncation_equivalence")
     settings = load_settings()

@@ -1720,3 +1720,34 @@ exist, the stronger form of its "no half-written line".
 and `agent/memory.py` (sprint state, not a ledger). Neither is counted or audited. The seal is not
 touched: only how `_append_audit`'s line reaches the file changed, not what it says or when it is
 written.
+
+## R238 — `sweep_truncation.py --stage` runs each pre-panel truncation test over every session and prints a count
+
+The panel sweep starts after curation, loading and target building, so a clean sweep says nothing
+about them (the December round's `blind1` to `blind4`). `--stage {curate,load,targets,views}` now
+runs that stage's per-commit test (`test_curate_truncation`, `test_load_truncation`,
+`test_targets_truncation`, `test_model_input_truncation`) through pytest with its
+`VOLAB_*_EXHAUSTIVE` variable set, so every dev-window session is a cutoff, and prints "N of M
+cutoffs identical" per series from `cutoff_rules.TALLY`, which each test fills before asserting. No
+comparison is copied; per-commit settings and `--tier`/`--exhaustive`/`--plant` are unchanged.
+`--stride N` thins the exhaustive set.
+
+Counts (SPY, QQQ, IWM; the exogenous series are listed in the output; 8 GB Mac, one stage at a
+time), **no disagreement in any**:
+
+| Stage | Setting | Count | Wall time |
+|---|---|---|---|
+| curate | every session | 10 series, 2,312 to 2,389 cutoffs each (VIX1D 912), all identical | 5m52s |
+| load | exogenous every 2nd session; panel is the union of every source's cutoffs, so all 2,312 | 471 to 1,246 per exogenous series; 2,312 of 2,312 for each panel | 7m20s |
+| targets | every session | 9,293 / 9,297 / 9,301 (cutoff, horizon) pairs, all identical | 10m54s |
+| views | **stride 100**, not exhaustive | 100 of 100 (horizon, origin) pairs per symbol | 5m10s |
+
+`views` is about 1 s per pair (a `load_for` per run, one isolated child), so every session is hours
+and was not run; the figure is a stride, not a proof of the whole window.
+
+**Blind spots it does not close.** It checks `as_of`-truncation of these stages on SPY, QQQ and IWM
+and nothing else: scoring (LG-2.1), hard-coded dates (LG-2.2, a lint) and on-disk state seeded by an
+earlier process (LG-1.4's recorded limit) are other checks. The load panel's stride does not thin
+the union. Disagreement counts are per kind, so a cutoff in two kinds can count twice; with zero
+disagreements this does not matter. The 10m54s targets run slightly exceeded the 10 minute budget
+the story set.

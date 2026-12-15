@@ -38,7 +38,7 @@ from collections.abc import Callable
 import pandas as pd
 import pytest
 import real_panel
-from cutoff_rules import KINDS, choose
+from cutoff_rules import KINDS, TALLY, choose
 from vintage_rules import vintage_violations
 
 import volab.ingest.curate as curate_module
@@ -48,7 +48,7 @@ from volab.identity import first_difference
 from volab.ingest.curate import curate_bars, curate_fred, curate_vix
 from volab.panel import FRED_SERIES_NAMES, VIX_SERIES
 from volab.paths import Tier
-from volab.sessions import get_calendar, sessions_between
+from volab.sessions import get_calendar
 from volab.store import load_panel
 
 # Opt-in sweep of every session in the dev window, in the manner of ``VOLAB_PIT_EXHAUSTIVE``.
@@ -172,10 +172,8 @@ def _cutoffs(
         last=settings.splits.dev_end,
         moves=LARGEST_MOVES,
         stride=STRIDE,
+        exhaustive=bool(os.environ.get(EXHAUSTIVE_ENV)),
     )
-    if os.environ.get(EXHAUSTIVE_ENV):
-        every = sessions_between(get_calendar(settings), min(values.index), settings.splits.dev_end)
-        chosen["strided"] = every
     return chosen
 
 
@@ -211,6 +209,9 @@ def test_curation_at_t_equals_curation_at_dev_end_up_to_t(
                 disagreements.append(f"{series} {kind} {day}: {difference}")
             compared[kind] += 1
 
+    TALLY.append(
+        (f"curate {series}", len({d for ds in by_kind.values() for d in ds}), disagreements)
+    )
     assert not disagreements, (
         f"curation at t differs from curation at dev_end up to t in {len(disagreements)} "
         f"cutoff(s), which means a curated row depends on data after its own cutoff; first: "

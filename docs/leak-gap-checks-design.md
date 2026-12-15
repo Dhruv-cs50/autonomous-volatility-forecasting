@@ -153,6 +153,15 @@ are cheap, so they should run on every cutoff if the measured cost allows.
   `--exhaustive` does. *As built (LG-1.1):* the curate tier is a test switched on by an
   environment variable (`VOLAB_CURATE_EXHAUSTIVE=1`), following `VOLAB_PIT_EXHAUSTIVE`'s house
   style. LG-3.1 decides whether `--stage curate` wraps it.
+  *As built (LG-3.1):* it does, and so for every stage. `--stage` sets the stage's env variable
+  (`VOLAB_{CURATE,LOAD,TARGETS,VIEWS}_EXHAUSTIVE`, the last three added to match the first) and
+  runs the stage's own test functions through `pytest.main`, so the comparison code is the test's
+  and the run is under conftest's holdout police. Calling the helpers directly was rejected: they
+  hang off pytest fixtures (`served`, the monkeypatched `load_panel`). Each test appends
+  `(label, compared, disagreements)` to `cutoff_rules.TALLY` before it asserts, and the tool
+  prints "N of M cutoffs identical" from that. `cutoff_rules.choose(exhaustive=True)` replaces the
+  strided sample with every session; `VOLAB_SWEEP_STRIDE` (`--stride N`) thins it. Targets and
+  views count (cutoff, horizon) pairs. The per-commit settings are unchanged.
 - The README is corrected on two points:
   - the sweep's default is SPY only;
   - a clean sweep says nothing about the stages before the panel is loaded.
