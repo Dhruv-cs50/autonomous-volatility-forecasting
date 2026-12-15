@@ -1,0 +1,49 @@
+# After Phase 6: the leftover work
+
+Phases 0–6 are complete; the holdout was scored once on 2026-12-14 (`docs/holdout-results.md`). This
+board covers what the user chose to finish afterwards, on 2026-12-15.
+
+**Run serially, one subagent at a time** (the user's choice: this is an 8 GB machine). Branch
+`agent/finish`, cut from `main` at `5011cb3`.
+
+**Standing constraints for every story:** never set `allow_holdout`, never read
+`VOLAB_HOLDOUT_UNLOCK`, never add `@pytest.mark.holdout`, do not extend the ratchet's `ALLOWED`. No
+evaluation run, walk-forward CLI run or agent sprint: each adds counted trials, so running one is the
+user's decision. Commit with explicit pathspecs.
+
+## Sprint F1: close the leak-gap sprint, plus two small fixes
+
+The LG stories' own rows stay on `docs/leak-gaps-sprint-board.md`; this board tracks order.
+
+| id | story | role | depends on | acceptance | state |
+|---|---|---|---|---|---|
+| F1-01 | LG-2.2: AST ban on date literals in model, walk-forward and scoring code, with its own allow-list | implementer | — | clean passes; fails with `author5`; documented as a lint, not a leak test | todo |
+| F1-02 | `agent/sprintlog.py`'s `_append_event` writes through `volab.jsonl.append_text` (R235), keeping its fsync and serialise-first behaviour | implementer | — | a torn final line is followed by a parseable record; existing sprintlog tests pass | todo |
+| F1-03 | Replace the guard at `tests/test_truncation_equivalence.py:615` (no duplicate `(symbol, ts)` in curated bars), which cannot fail because curation already deduplicates, with a check that can | implementer | — | the new check fails on a planted second vintage | todo |
+| F1-04 | LG-3.1: exhaustive tiers in `tools/sweep_truncation.py --stage`; README corrections; decisions | implementer | F1-01 | each tier prints a count | todo |
+| F1-05 | LG-3.2: acceptance, whole suite with measured time, witnesses rescored | delivery-auditor | F1-04 | results recorded as confirmation | todo |
+
+## Sprint F2: build A (matched implied-vol indices)
+
+Design and plan: `docs/superpowers/specs/2026-12-05-matched-implied-vol-indices-design.md` and
+`docs/superpowers/plans/2026-12-05-matched-implied-vol-indices.md` (branch `agent/matched-iv`,
+`6c96381`). **Build only.** Running the new cohorts is the user's decision.
+
+| id | story | role | depends on | state |
+|---|---|---|---|---|
+| F2-01 | Plan task 1: VXN, RVX and VIX3M through ingest, curate and load | implementer | F1 closed | todo |
+| F2-02 | Plan task 2: four feature columns, kept out of the agent vocabulary | implementer | F2-01 | todo |
+| F2-03 | Plan task 3: the contestant `har_rv_iv_own` and its cohorts | implementer | F2-02 | todo |
+| F2-04 | Plan task 4: real data, byte identity, records | implementer | F2-03 | todo |
+
+## Sprint F3: drafts for the user
+
+| id | story | role | state |
+|---|---|---|---|
+| F3-01 | Research the Nasdaq, Cboe and FRED terms on republishing raw data; the user decides | researcher | todo |
+| F3-02 | Draft the paper from the committed record | writer | todo |
+| F3-03 | Draft the softened LinkedIn post; the user publishes | writer | todo |
+
+## B: option-chain study
+
+A design conversation with the user, not an agent story. Not started.
