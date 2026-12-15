@@ -34,7 +34,7 @@ demand.
 | 3 — Implied vol and evaluators | A horizon-matched IV contestant, and evaluators that score decisions | merged |
 | 4 — Scheduler | Unattended daily runs, the run log and lock, and the guards that keep a live stage off the reported ledgers | merged (#17, #18) |
 | 5 — Agent layer | An LLM research agent that cannot express a peek: a closed vocabulary with no date in any tool, a transitive import fence, its own counted ledger, and a human gate in a separate process | merged (#20) |
-| 6 — Write-up and reveal | The reveal's gate and trigger, the one-time sealed holdout read, and the write-up | gate and trigger in progress (#22) — **the holdout is still unread** |
+| 6 — Write-up and reveal | The reveal's gate and trigger, the one-time sealed holdout read, and the write-up | holdout read once on 2026-12-14 (attempt 2 of 2); results in `docs/holdout-results.md` |
 
 ## What the harness contains
 
@@ -320,6 +320,7 @@ docs/
   recorded with their measurements in the phase decisions logs. The useful reading is not that the
   harness is now finished but that this is the rate: a new mechanical claim here should be assumed
   to have a hole until a plant has been run against it.
-- **The holdout has not been read.** The window closed on 2026-10-30 and the reveal is deliberately
-  still held. `data/holdout_access.jsonl` is the audit trail and will show it the moment it
-  happens.
+- **The holdout has been read, once, and it took two attempts.** Attempt 1 crashed after one look
+  (R236). The second completed on 2026-12-14, and its own record names the wrong champion (erratum
+  R237: the champion is `gjr11_skewt`). `data/holdout_access.jsonl` is the audit trail, and the
+  results are in `docs/holdout-results.md`.
