@@ -34,7 +34,7 @@ demand.
 | 3 — Implied vol and evaluators | A horizon-matched IV contestant, and evaluators that score decisions | merged |
 | 4 — Scheduler | Unattended daily runs, the run log and lock, and the guards that keep a live stage off the reported ledgers | merged (#17, #18) |
 | 5 — Agent layer | An LLM research agent that cannot express a peek: a closed vocabulary with no date in any tool, a transitive import fence, its own counted ledger, and a human gate in a separate process | merged (#20) |
-| 6 — Write-up and reveal | The reveal's gate and trigger, the one-time sealed holdout read, and the write-up | holdout read once on 2026-12-14 (attempt 2 of 2); results in `docs/holdout-results.md` |
+| 6 — Write-up and reveal | The reveal's gate and trigger, the one-time sealed holdout read, and the write-up | holdout scored once on 2026-12-14 (attempt 2 of 2; attempt 1 crashed after one look); results in `docs/holdout-results.md` |
 
 ## What the harness contains
 

@@ -379,7 +379,7 @@ here. Nothing is re-run and the audit record is not edited. Before taking R237, 
 across every fetched ref found no use of the number.
 
 **What the machine stated.** Attempt 2 (reveal_id `dac14714e417061c6ae94e3454e87379`, code sha
-`82e0190`, clean tree) completed: 39 sealed reads, all closed, and a `reveal_complete` line. That line
+`82e0190`, clean tree) completed: 38 sealed reads, all closed, and a `reveal_complete` line. (This line first said 39, which counts attempt 1's one look as well; the audit log has 38 `look_open` lines for `dac14714`, matching `planned_looks: 38`.) That line
 is committed unedited at `fed9bca` and lifted the seal. Its `champion` block reads `status: named`,
 `name: egarch11_skewt`, `qlike: -7.992325…`, with the R115 withholding sentence. **That name is wrong.**
 
