@@ -40,11 +40,16 @@ Design and plan: `docs/superpowers/specs/2026-12-05-matched-implied-vol-indices-
 
 ## Sprint F4: build B1 (option-implied variance)
 
-Design: `docs/superpowers/specs/2026-12-15-option-implied-variance-b1-design.md`, **approved 2026-12-15**. Builds after F2. Plan: to be written.
+Design: `docs/superpowers/specs/2026-12-15-option-implied-variance-b1-design.md`, **approved 2026-12-15**. Builds after F2.
 
 | id | story | role | depends on | state |
 |---|---|---|---|---|
-| F4-00 | Write B1's implementation plan | manager | design approved | todo |
+| F4-00 | Write B1's implementation plan | manager | design approved | done: `docs/superpowers/plans/2026-12-15-option-implied-variance-b1.md`; awaiting Dhruv's review |
+| F4-01 | Plan task 1 (B1-1): clone the mirror, manifest, coverage report. **Hard stop for Dhruv's h=1 decision** | implementer | F2 merged | todo |
+| F4-02 | Plan task 2: the MFIV calculation on synthetic chains | implementer | F4-01 decided | todo |
+| F4-03 | Plan task 3: derive, keep out of git, ingest (with `DTB3`) | implementer | F4-02 | todo |
+| F4-04 | Plan task 4: feature columns and `har_rv_mfiv` | implementer | F4-03 | todo |
+| F4-05 | Plan task 5: real data, byte identity, records, stop | implementer | F4-04 | todo |
 
 ## Sprint F3: drafts for the user
 
