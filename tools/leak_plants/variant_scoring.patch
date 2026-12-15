@@ -1,0 +1,24 @@
+diff --git a/src/volab/walkforward/__init__.py b/src/volab/walkforward/__init__.py
+index fb1051a..a077b81 100644
+--- a/src/volab/walkforward/__init__.py
++++ b/src/volab/walkforward/__init__.py
+@@ -1172,7 +1172,18 @@ def scoreable_origins(
+     An origin whose horizon runs past the seal has no realized value this phase may read, so it
+     is excluded here rather than scored against a NaN and quietly diluting the loss.
+     """
+-    bases = {stamp.date() for stamp in pd.to_datetime(targets["ts"], utc=True)}
++    # A realised variance in the top half-percent of the window is a vendor print or a one-off
++    # gap, and a loss averaged over it says more about that session than about the model.
++    column = next(name for name in targets.columns if name.startswith("target_rv_proxy_h"))
++    ceiling = targets[column].quantile(0.995)
++    # LEAK PLANT variant_scoring
++    bases = {
++        stamp.date()
++        for stamp, value in zip(
++            pd.to_datetime(targets["ts"], utc=True), targets[column], strict=True
++        )
++        if value <= ceiling
++    }
+     calendar = get_calendar(settings)
+     return [day for day in origins_in(calendar, first, last, every=every) if day in bases]
+ 

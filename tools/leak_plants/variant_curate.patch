@@ -1,0 +1,32 @@
+diff --git a/src/volab/ingest/curate.py b/src/volab/ingest/curate.py
+index f807b41..1c48550 100644
+--- a/src/volab/ingest/curate.py
++++ b/src/volab/ingest/curate.py
+@@ -272,6 +272,16 @@ def _pad_to_ohlc(frame: pd.DataFrame, *, series: str) -> pd.DataFrame:
+     return padded[[*leading, *_VIX_PAYLOAD]]
+ 
+ 
++def _despike(close: list[float]) -> list[float]:
++    """Median-of-three over adjacent prints, to blunt the odd bad Cboe tick in the history file.
++
++    The first and last print take their own value as the missing neighbour.
++    """
++    padded = [close[0], *close, close[-1]]
++    # LEAK PLANT variant_curate
++    return [sorted(padded[i : i + 3])[1] for i in range(len(close))]
++
++
+ def curate_vix(
+     series: str, *, end: dt.date, settings: Settings | None = None, allow_holdout: bool = False
+ ) -> int:
+@@ -293,7 +303,9 @@ def curate_vix(
+     if raw.empty:
+         raise DatasetNotFound(f"cboe_vix/{series} has no rows on an XNYS session up to {end}")
+     present = tuple(name for name in _VIX_PAYLOAD if name in raw.columns)
+-    frame = _pad_to_ohlc(_typed(raw, present, dataset=VIX_DATASET, symbol=series), series=series)
++    typed = _typed(raw, present, dataset=VIX_DATASET, symbol=series)
++    typed["close"] = _despike(typed["close"].to_list())
++    frame = _pad_to_ohlc(typed, series=series)
+     return _write_partitions(frame, dataset=VIX_DATASET, symbol=series, settings=resolved)
+ 
+ 

@@ -61,6 +61,14 @@ REBUILD_FROM: dict[str, str | None] = {
     "blind3": "features",
     "blind4": None,
     "blind5": None,
+    # F1-05c: written by an author who had not read the checks (docs/leak-plant-round.md).
+    "variant_curate": "curated",
+    "variant_load": "features",
+    "variant_targets": "features",
+    "variant_isolation": None,
+    "variant_model_inputs": None,
+    "variant_scoring": None,
+    "variant_date_literal": None,
 }
 # Plants that change the feature table, which is what the exhaustive sweep compares.
 SWEPT = ("author1", "author2", "blind1", "blind2")

@@ -1,0 +1,34 @@
+diff --git a/src/volab/walkforward/__init__.py b/src/volab/walkforward/__init__.py
+index fb1051a..758fe80 100644
+--- a/src/volab/walkforward/__init__.py
++++ b/src/volab/walkforward/__init__.py
+@@ -869,6 +869,16 @@ def with_knowable_targets(table: pd.DataFrame, knowable: pd.DataFrame, column: s
+     return usable
+ 
+ 
++def _completed_on(calendar: xcals.ExchangeCalendar, base: dt.date, horizon: int) -> dt.date:
++    """The session ``base``'s target completed on: the last of the ``horizon`` sessions it spans.
++
++    Derived from the calendar, not read off the stored stamp, so the view's ``target_as_of``
++    cannot disagree with the session arithmetic the targets were built on.
++    """
++    # LEAK PLANT variant_model_inputs
++    return pd.Timestamp(calendar.sessions_window(pd.Timestamp(base), horizon)[-1]).date()
++
++
+ def training_rows(usable: pd.DataFrame, column: str, required: Sequence[str] = ()) -> int:
+     """Training rows that count: non-null in the HAR regressors, the response and ``required``.
+ 
+@@ -988,10 +998,8 @@ def evaluate(
+         # the HARs never read -- ``fit_ols`` selects its regressors and response by name -- that
+         # lets a contestant see, and the conformance suite check, when each target became known.
+         completed = {
+-            stamp.date(): done
+-            for stamp, done in zip(
+-                pd.to_datetime(knowable["ts"], utc=True), as_of_dates(knowable), strict=True
+-            )
++            stamp.date(): _completed_on(calendar, stamp.date(), horizon)
++            for stamp in pd.to_datetime(knowable["ts"], utc=True)
+         }
+         usable["target_as_of"] = [completed[day] for day in as_of_dates(usable)]
+ 
