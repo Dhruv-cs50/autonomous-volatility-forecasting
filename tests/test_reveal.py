@@ -550,6 +550,37 @@ def test_the_champion_rule_is_the_sentence_in_section_3() -> None:
     assert all(c.rule == reveal.THE_RULE for c in (one, several, thin, tie))
 
 
+def test_the_champion_is_ranked_on_spy_h1_qlike_alone_r237() -> None:
+    """R237: the reveal hands over every trial of the run, across symbols and horizons. Attempt 2
+    named egarch11_skewt because each member's QLIKE was its last trial anywhere, so egarch's
+    IWM h=1 loss was ranked against the others' IWM h=66 losses."""
+    spy_h1 = _trials({"gjr11_skewt": -8.6349, "egarch11_skewt": -8.6208})
+    iwm_h1 = [dataclasses.replace(t, symbol="IWM") for t in _trials({"egarch11_skewt": -7.99})]
+    iwm_h66 = [
+        dataclasses.replace(t, symbol="IWM", horizon=66) for t in _trials({"gjr11_skewt": -3.62})
+    ]
+    other_cohort = [
+        dataclasses.replace(t, cohort="phase2-shootout-multistep")
+        for t in _trials({"gjr11_skewt": 0.0})
+    ]
+
+    champion = reveal.champion_from(
+        _comparison(("gjr11_skewt", "egarch11_skewt")),
+        [*spy_h1, *iwm_h1, *iwm_h66, *other_cohort],
+    )
+
+    assert (champion.status, champion.name) == (ChampionStatus.NAMED, "gjr11_skewt")
+    assert champion.qlike_by_member == {"gjr11_skewt": -8.6349, "egarch11_skewt": -8.6208}
+
+
+def test_two_trials_for_one_member_in_the_champion_configuration_refuse() -> None:
+    """Overwriting one with the other is how R237's defect stayed silent: refuse instead."""
+    twice = [*_trials({"a": -8.0, "b": -8.1}), *_trials({"a": -9.0})]
+
+    with pytest.raises(ValueError, match="more than one"):
+        reveal.champion_from(_comparison(("a", "b")), twice)
+
+
 def test_a_contestant_whose_significance_is_withheld_can_be_champion_r223() -> None:
     """R223 (recorded as R216, renumbered 2026-11-12), pinned from both sides: the withholding
     does not unseat the lowest QLIKE, and the

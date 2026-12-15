@@ -573,11 +573,20 @@ def champion_from(comparison: Comparison, trials: Sequence[Trial]) -> Champion:
             "There is no champion: the registered rule says so, and that is the result.",
         )
     members = comparison.mcs.members[size]
-    qlike_by_member = {
-        trial.model: trial.value
+    # R237: ``trials`` spans the whole run, so rank on this comparison's own configuration only.
+    ranked = [
+        trial
         for trial in trials
-        if trial.loss == CHAMPION[2] and trial.model in members
-    }
+        if (trial.symbol, trial.horizon, trial.loss, trial.cohort)
+        == (comparison.symbol, comparison.horizon, comparison.loss, comparison.cohort)
+        and trial.model in members
+    ]
+    qlike_by_member = {trial.model: trial.value for trial in ranked}
+    if len(qlike_by_member) != len(ranked):
+        raise ValueError(
+            f"a set member has more than one {comparison.symbol} h={comparison.horizon} "
+            f"{comparison.loss} trial in {comparison.cohort}; refusing to pick one"
+        )
     missing = [name for name in members if name not in qlike_by_member]
     if missing:
         raise ValueError(f"set members {missing} have no {CHAMPION[2]} trial to rank them by")

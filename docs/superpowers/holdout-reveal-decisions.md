@@ -371,3 +371,65 @@ free run of the same `snapshot` and `compare_snapshots` at `dev_end`, live store
 against a fresh `curate` from its raw into a scratch root (code at `main`, figure-identical to this fix
 on dev as shown above), found **no difference** in all ten pairs, 22,133 rows. So `canary_disagrees`
 is not expected to fire from a stale store.
+
+## R237 — Erratum: attempt 2 named the **wrong champion**; under the registered rule it is `gjr11_skewt`
+
+**The user's ruling, 2026-12-14:** fix `champion_from` test-first and record the corrected champion
+here. Nothing is re-run and the audit record is not edited. Before taking R237, `git log --all -S`
+across every fetched ref found no use of the number.
+
+**What the machine stated.** Attempt 2 (reveal_id `dac14714e417061c6ae94e3454e87379`, code sha
+`82e0190`, clean tree) completed: 39 sealed reads, all closed, and a `reveal_complete` line. That line
+is committed unedited at `fed9bca` and lifted the seal. Its `champion` block reads `status: named`,
+`name: egarch11_skewt`, `qlike: -7.992325…`, with the R115 withholding sentence. **That name is wrong.**
+
+**Why.** `reveal/__main__.py` calls `champion_from(primary, scored.trials)`, passing all 150 trials of
+the run, across every symbol, horizon, loss and cohort. `champion_from` built `qlike_by_member` by
+filtering on loss and set membership only. A dict comprehension keeps the last value per key, so each
+member's "QLIKE" was its last QLIKE trial anywhere in the run:
+
+- for `egarch11_skewt`, whose domain stops at `max_horizon=1`, that was IWM h=1;
+- for the other four members, it was IWM h=66 in the multistep cohort.
+
+A one-day loss was ranked against 66-day losses. The confidence set itself was right: `primary` is the
+SPY h=1 QLIKE comparison and its 10% members are correct. So the error is confined to the lookup of
+each member's loss. The tests missed it because their `_trials` helper only built SPY h=1 trials.
+
+| member | value the machine ranked | its configuration | SPY h=1 QLIKE (the rule's) |
+|---|---|---|---|
+| `gjr11_skewt` | -3.622442 | IWM h66, multistep | **-8.634904** |
+| `egarch11_skewt` | -7.992325 | IWM h1 | -8.620804 |
+| `har_semilog` | -3.645663 | IWM h66, multistep | -8.591755 |
+| `har_levels` | -3.643776 | IWM h66, multistep | -8.586688 |
+| `har_levels_mz` | -3.689235 | IWM h66, multistep | -8.558956 |
+
+**The corrected champion.** The registered rule (section 3, quoted verbatim in the record) reads: "the
+contestant in the 10% model confidence set with the lowest QLIKE, at h=1 on SPY". The set is
+`har_levels, har_semilog, gjr11_skewt, egarch11_skewt, har_levels_mz`, and the lowest SPY h=1 QLIKE
+among them is **`gjr11_skewt`, -8.634904**. It is not in `unclaimed`, so the R115 sentence does not
+attach. With a five-member set, its lead is still a ranking, not a significance claim. On the same row,
+DM finds `gjr11_skewt` significantly better than `garch11_skewt` and `random_walk` at 5% in both
+columns, and no significant difference from `har_levels`, `har_semilog` or
+`har_levels_mz`. Against `egarch11_skewt` it makes no claim either way, because R102 withholds it:
+egarch's Monte Carlo error was never measured.
+
+**How it was established, with no new read.** The fixed `champion_from` was run on the 150 committed
+trial lines of this run (`data/trials.jsonl`, `at` = `2026-12-14T22:31:36.544078+00:00`), with the set
+members and `unclaimed` taken from the recorded champion block. It returned `named gjr11_skewt
+-8.634903764082388`, and every member's value matches the SPY h=1 QLIKE that the run printed. No
+`take` was run, no partition past `dev_end` was opened, and the audit log gained no line.
+
+**The fix.** `champion_from` now ranks only trials whose `(symbol, horizon, loss, cohort)` equal the
+comparison's own. If a set member has more than one such trial, it raises `ValueError` instead of
+letting one silently overwrite the other. Two tests pin it, and both were seen failing before the fix,
+the first by naming `egarch11_skewt`:
+
+- `tests/test_reveal.py::test_the_champion_is_ranked_on_spy_h1_qlike_alone_r237` uses the same
+  members at SPY h1, IWM h1 and IWM h66, plus another cohort;
+- `test_two_trials_for_one_member_in_the_champion_configuration_refuse` covers the duplicate case.
+
+**What is unaffected.** Every other figure in the run is computed per comparison from that
+comparison's own losses: the origins, truncation equivalence, MCS, DM, block lengths and rankings. The
+`reveal_complete` record's other fields (`origins`, the trial and comparison counts, `tally`,
+`attempts`) do not read `qlike_by_member`. The record stays as written. Its champion block is wrong,
+and this entry is the correction; the write-up reports `gjr11_skewt` and cites R237.
