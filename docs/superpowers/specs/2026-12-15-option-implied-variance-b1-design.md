@@ -1,6 +1,6 @@
 # B1: model-free implied variance from option chains, as exogenous series
 
-**Status:** draft, 2026-12-15; builder check done, awaiting Dhruv's approval. Decisions marked **(Dhruv)** were made by Dhruv in conversation. The
+**Status:** approved by Dhruv on 2026-12-15, after the builder check. Building starts after A (F2). Decisions marked **(Dhruv)** were made by Dhruv in conversation. The
 rest are proposals awaiting his review.
 
 ## Why

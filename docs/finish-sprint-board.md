@@ -21,7 +21,9 @@ The LG stories' own rows stay on `docs/leak-gaps-sprint-board.md`; this board tr
 | F1-02 | `agent/sprintlog.py`'s `_append_event` writes through `volab.jsonl.append_text` (R235), keeping its fsync and serialise-first behaviour | implementer | — | a torn final line is followed by a parseable record; existing sprintlog tests pass | done `1a0b14e` (torn-tail test fails before, passes after) |
 | F1-03 | Replace the guard at `tests/test_truncation_equivalence.py:615` (no duplicate `(symbol, ts)` in curated bars), which cannot fail because curation already deduplicates, with a check that can | implementer | — | the new check fails on a planted second vintage | done `ea28a60` (reuses `vintage_violations`; fired on a planted later `as_of`) |
 | F1-04 | LG-3.1: exhaustive tiers in `tools/sweep_truncation.py --stage`; README corrections; decisions | implementer | F1-01 | each tier prints a count | done `6cc3cfa`, R238: all four stages identical; `views` at stride 100 and `load`'s exogenous series at stride 2 (full runs exceed the 10-minute cap), the rest exhaustive |
-| F1-05 | LG-3.2: acceptance, whole suite with measured time, witnesses rescored | delivery-auditor | F1-04 | results recorded as confirmation | todo |
+| F1-05a | LG-3.2 part 1: whole suite on a clean tree, timed | manager | F1-04 | passes | done: 3,191 passed in 12m17s at `658cfae` (8 GB machine) |
+| F1-05b | LG-3.2 part 2: each check fails with its witness plant, in a throwaway clone with sealed data removed (`tools/score_leak_plants.py`) | delivery-auditor | F1-05a | every check fails with its witness; recorded as confirmation, not a detection rate | todo |
+| F1-05c | LG-3.2 part 3: one plant variant per check, written by an author who has not read the checks, then scored | fresh author, then delivery-auditor | F1-05b | each check fails with at least one variant | todo |
 
 ## Sprint F2: build A (matched implied-vol indices)
 
@@ -35,6 +37,14 @@ Design and plan: `docs/superpowers/specs/2026-12-05-matched-implied-vol-indices-
 | F2-02 | Plan task 2: four feature columns, kept out of the agent vocabulary | implementer | F2-01 | todo |
 | F2-03 | Plan task 3: the contestant `har_rv_iv_own` and its cohorts | implementer | F2-02 | todo |
 | F2-04 | Plan task 4: real data, byte identity, records | implementer | F2-03 | todo |
+
+## Sprint F4: build B1 (option-implied variance)
+
+Design: `docs/superpowers/specs/2026-12-15-option-implied-variance-b1-design.md`, **approved 2026-12-15**. Builds after F2. Plan: to be written.
+
+| id | story | role | depends on | state |
+|---|---|---|---|---|
+| F4-00 | Write B1's implementation plan | manager | design approved | todo |
 
 ## Sprint F3: drafts for the user
 
