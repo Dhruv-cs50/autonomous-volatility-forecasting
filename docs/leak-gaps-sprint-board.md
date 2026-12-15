@@ -29,7 +29,7 @@ with a new property.
 
 | Story | Goal | Role | Depends on | Acceptance | State |
 |---|---|---|---|---|---|
-| LG-3.1 | `sweep_truncation.py --stage {curate,load,targets,views}` exhaustive tiers; README corrections; decisions R234 onwards | implementer | LG-1, LG-2 | each tier prints a count; README states SPY-only default and pre-load blind spot | done (SHA); R238 |
+| LG-3.1 | `sweep_truncation.py --stage {curate,load,targets,views}` exhaustive tiers; README corrections; decisions R234 onwards | implementer | LG-1, LG-2 | each tier prints a count; README states SPY-only default and pre-load blind spot | done (6cc3cfa); R238 |
 | LG-3.2 | Acceptance: whole suite clean with measured time delta; each witness rescored; a variant per check written after it exists, by an author who has not read it | controller + delivery-auditor | LG-3.1 | results recorded as confirmation, not as a detection rate | todo |
 
 ## Per-commit time budget
