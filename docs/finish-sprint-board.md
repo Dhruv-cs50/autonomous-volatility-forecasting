@@ -20,7 +20,7 @@ The LG stories' own rows stay on `docs/leak-gaps-sprint-board.md`; this board tr
 | F1-01 | LG-2.2: AST ban on date literals in model, walk-forward and scoring code, with its own allow-list | implementer | — | clean passes; fails with `author5`; documented as a lint, not a leak test | done `8c83411` (verified: passes clean, fails with `author5`; 0.4 s) |
 | F1-02 | `agent/sprintlog.py`'s `_append_event` writes through `volab.jsonl.append_text` (R235), keeping its fsync and serialise-first behaviour | implementer | — | a torn final line is followed by a parseable record; existing sprintlog tests pass | done `1a0b14e` (torn-tail test fails before, passes after) |
 | F1-03 | Replace the guard at `tests/test_truncation_equivalence.py:615` (no duplicate `(symbol, ts)` in curated bars), which cannot fail because curation already deduplicates, with a check that can | implementer | — | the new check fails on a planted second vintage | done `ea28a60` (reuses `vintage_violations`; fired on a planted later `as_of`) |
-| F1-04 | LG-3.1: exhaustive tiers in `tools/sweep_truncation.py --stage`; README corrections; decisions | implementer | F1-01 | each tier prints a count | in progress |
+| F1-04 | LG-3.1: exhaustive tiers in `tools/sweep_truncation.py --stage`; README corrections; decisions | implementer | F1-01 | each tier prints a count | done `6cc3cfa`, R238: all four stages identical; `views` at stride 100 and `load`'s exogenous series at stride 2 (full runs exceed the 10-minute cap), the rest exhaustive |
 | F1-05 | LG-3.2: acceptance, whole suite with measured time, witnesses rescored | delivery-auditor | F1-04 | results recorded as confirmation | todo |
 
 ## Sprint F2: build A (matched implied-vol indices)
@@ -40,10 +40,10 @@ Design and plan: `docs/superpowers/specs/2026-12-05-matched-implied-vol-indices-
 
 | id | story | role | state |
 |---|---|---|---|
-| F3-01 | Research the Nasdaq, Cboe and FRED terms on republishing raw data; the user decides | researcher | done: `docs/data-provider-terms.md`; **awaiting the user's decision** |
+| F3-01 | Research the Nasdaq, Cboe and FRED terms on republishing raw data; the user decides | researcher | done: `docs/data-provider-terms.md`. 2026-12-15: the user leans private, but held the switch after hearing the cost (Actions minutes and branch protection on GitHub Free); the repo stays public for now |
 | F3-02 | Draft the paper from the committed record | writer | todo |
 | F3-03 | Draft the softened LinkedIn post; the user publishes | writer | todo |
 
 ## B: option-chain study
 
-A design conversation with the user, not an agent story. Not started.
+A design conversation with the user, not an agent story. **Decided 2026-12-15: exploratory, on 2016–2025 only.** The 2026 holdout is spent and the candidate data ends in Dec 2025, so B makes no confirmatory claim. **Data, decided 2026-12-15:** the `anahatsingh-ui/options-dataset-hist` mirror of Philipp Dubach's MIT dataset (EOD chains for SPY, QQQ and IWM with bid/ask, volume and OI, 4:00 pm ET snapshot; the original went offline in 2026). Kept out of git; nothing is downloaded until B's design is approved.
