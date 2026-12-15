@@ -1,6 +1,6 @@
 # B1: model-free implied variance from option chains, as exogenous series
 
-**Status:** draft, 2026-12-15. Decisions marked **(Dhruv)** were made by Dhruv in conversation. The
+**Status:** draft, 2026-12-15; builder check done, awaiting Dhruv's approval. Decisions marked **(Dhruv)** were made by Dhruv in conversation. The
 rest are proposals awaiting his review.
 
 ## Why
@@ -44,6 +44,9 @@ ETF's own implied variance, at each forecast horizon, directly from that ETF's o
 4. **One new contestant,** `har_rv_mfiv` (name is my call).
    - It is HAR plus the MFIV column for its own horizon, in new **exploratory** cohorts.
    - This makes it directly comparable with `har_rv_iv` and A's `har_rv_iv_own`.
+   - **It declines any horizon where its column does not exist.** It never falls back to a Cboe
+     index. *(My call: a fallback to VIX1D at h=1 would make its forecast identical to
+     `har_rv_iv`'s, a duplicate contestant that adds a counted trial with no new information.)*
 
 ## Non-goals
 
@@ -76,6 +79,12 @@ ETF's own implied variance, at each forecast horizon, directly from that ETF's o
   - it is read only as Parquet by DuckDB, and nothing in it is executed;
   - a manifest records the source URL, the commit of the mirror that was cloned, the fetch time
     and each file's SHA-256. The manifest is committed; the files are not.
+- **The derived MFIV series stay out of git too (Dhruv, after the builder check).**
+  - A's path archives every source under `data/vendor_payloads/`, which git tracks. B1's derived
+    series are archived instead to a gitignored folder.
+  - A guard test fails if any derived file is staged or tracked.
+  - So a clean clone cannot rebuild them without the mirror. The committed manifest says how.
+  - `DTB3` is a U.S. Treasury series and is archived like the other FRED series.
 
 ## Approaches considered
 
@@ -108,15 +117,20 @@ This follows the Cboe VIX white paper's method, applied to each ETF's chain on e
 6. **Convert** to variance over the `h` sessions on the scale the targets use. Follow how
    `iv_h22` converts VIX.
 7. **Missing data.**
-   - If no pair of expiries brackets `T`, use the nearest expiry beyond `T` alone. Mark it in a
-     `method` column; there is no extrapolation.
+   - If no pair of expiries brackets `T`, **the value is null**. A variance to a later expiry is
+     not a variance to `T`, so it is never used as one. *(My call, after the builder check: it keeps
+     the column's meaning fixed and lets A's Cboe parser carry the series unchanged.)* How often
+     this happens is counted in B1-1's report rather than stored as a `method` column.
    - If a day has too few usable strikes (threshold set after the data look), its value is null.
      Never fill it forward, matching the project's rule against forward-filling.
 
 **h=1 is the uncertain one.** SPY did not have options expiring every day until around 2022, and
 QQQ and IWM later or never. So h=1 often has no expiry inside `T`, and step 7 applies. The first
-story measures how often, per symbol and year. If h=1 is mostly "nearest beyond" or null, B1 drops
-`mfiv_own_h1` and records why, rather than ship a weak column.
+story measures how often, per symbol and year.
+
+**B1-1 is a hard stop.** Its numbers go to Dhruv, who decides h=1 (keep it, keep it for some
+symbols, or drop it) before B1-2 starts. A column that is null for most of 2016–2021 would trip the
+walk-forward's coverage refusal, so this decision shapes the cohorts.
 
 ## Point-in-time rule
 
@@ -149,6 +163,18 @@ All run after A (F2), because B1 reuses A's exogenous path.
    - Check byte identity of every existing column.
    - Record decisions, then stop.
    - Ask Dhruv whether to merge and, separately, whether to run the cohorts.
+
+## Settled by the builder check
+
+- **Variance scaling** follows `iv_var_h22`: σ² at `T`, multiplied by h/252. At h=1 this differs from
+  the total variance to `T` over weekends and holidays (about 2x over a weekend). That difference is
+  recorded as a limitation, not corrected.
+- **`DTB3` timing:** it carries FRED's one-session lag, so the value for date `d` uses the latest
+  `DTB3` with `as_of ≤ d`. It is ingested before the derivation runs, and the leak test's
+  "date `d` only" rule exempts the rate.
+- **Derivation window** starts on 2016-07-01, the exogenous warm-up date.
+- **The bias from American-style options** (the formula assumes European exercise) is a recorded
+  limitation.
 
 ## Left to the builder
 
