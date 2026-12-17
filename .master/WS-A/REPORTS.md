@@ -80,3 +80,16 @@ Assumptions made / adaptations:
 - Plan step 7 "wait for CI on the pushed head": CI is the PR's; not polled.
 Next: PR to main.
 
+## REPORT WS-A | DONE | sprint 1 (2026-12-17)
+
+Done: build A complete. PR https://github.com/Dhruv-cs50/autonomous-volatility-forecasting/pull/43 (agent/matched-iv -> main), open, NOT merged. Head 8c51161 at PR creation, plus this report commit.
+Evidence: whole suite at cc2788f `3227 passed in 780.10s`; real-data byte identity 19 tables, 0 differences; real-data leak checks 44 passed; reveal check output unchanged; ruff/mypy clean. CI on #43 pending at creation (Auto-fix is on; not polled).
+Files changed (whole build): config/base.yaml; src/volab/{features/build.py, features/__main__.py, ingest/__main__.py, panel.py, agent/vocabulary.py, models/iv.py, compare/cohorts.py}; tests/{carved, conftest, test_config, test_ingest_cli, test_curate_truncation, test_load_truncation, test_truncation_equivalence, test_features_build, test_agent_vocabulary, test_compare}.py; new tests/{test_matched_iv_series, test_matched_iv_features, test_iv_own_model}.py; data/vendor_payloads/cboe_vix/{VXN,RVX,VIX3M}/ (6 new files); docs/superpowers/phase5-decisions.md (R250); docs/matched-iv-sprint-board.md; .master/WS-A/.
+Interface changes: see S1-S3 reports.
+Blockers or decisions needed from master:
+1. MERGE HAZARD (needs a decision before merge). `store._scan` has no `union_by_name` and `load_panel` does not prune on `end`. A store whose har_daily holds the old schema past dev_end (the master store: 209 reveal-written partitions per symbol) will raise `schema mismatch in glob` on every har_daily read once `features build` rewrites its dev partitions. Reproduced in a scratch store (dev dates only). CI is unaffected. Fix is outside my owned paths: `union_by_name` in store._scan, or rebuild holdout partitions. Write-up + repro in the shared notes folder: ws-a-har-daily-schema-hazard.md, ws-a-mixed-schema-repro.py. I did not touch store.py.
+2. PR #43 conflicts with agent/finish (PR #41) only in docs/superpowers/phase5-decisions.md: both append at the end of the file, so keep both entries. I did not resolve it.
+3. The champion's definition hash changes on merge (it hashes features/, models/, panel, config, cohorts), but no forecast moves.
+4. For Dhruv: merge #43? Separately, run the matched-iv cohorts? (counted trials)
+Next: idle until master/Dhruv answers. Scratch worktree removed; no background job running.
+
