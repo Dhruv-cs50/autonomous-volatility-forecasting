@@ -184,11 +184,24 @@ def test_the_probe_directory_is_outside_the_scanned_package() -> None:
     assert sorted(ALLOWED) == ["store.py"], "the probe directory must not have bought an exemption"
 
 
+# The one probe that reads vendor Parquet, and exactly what it may do (R270, Dhruv's B1-1 choice).
+# ``tools/option_mirror.py`` reads the untrusted option-chain mirror, which lives outside the
+# repository and is never the volab store, through DuckDB. It may import ``duckdb`` and nothing
+# else this scan forbids. Source ``ALLOWED`` above is untouched; ``src/volab`` still never imports
+# duckdb.
+VENDOR_READERS = {"option_mirror.py": {"imports duckdb"}}
+
+
 @pytest.mark.parametrize("module", _tools_modules(), ids=lambda p: f"tools/{p.name}")
 def test_probe_does_not_read_parquet_directly(module: Path) -> None:
-    """A probe reads through ``load_panel`` like every other caller (R79)."""
-    found = _violations(module.read_text())
-    assert not found, f"tools/{module.name}: {found}; reads belong in store.py"
+    """A probe reads through ``load_panel`` like every other caller (R79), bar R270's one."""
+    found = set(_violations(module.read_text())) - VENDOR_READERS.get(module.name, set())
+    assert not found, f"tools/{module.name}: {sorted(found)}; reads belong in store.py"
+
+
+def test_every_vendor_reader_exemption_names_a_probe_that_exists() -> None:
+    """A stale exemption would wave through whatever file later takes the name (R270)."""
+    assert {p.name for p in _tools_modules()} >= set(VENDOR_READERS)
 
 
 def _unlocks(source: str) -> list[str]:

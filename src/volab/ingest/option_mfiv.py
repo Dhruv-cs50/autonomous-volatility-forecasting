@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-# shortcut: provisional until Dhruv's B1-1 decision on the coverage report; set it from that.
+# Dhruv's B1-1 decision (R270): >= 0.96 of bracketed days usable at h=5/22/66 bar SPY 2017 h=22.
 MIN_STRIKES = 10
 _MINUTES_PER_YEAR = 525_600
 _NEW_YORK = ZoneInfo("America/New_York")
