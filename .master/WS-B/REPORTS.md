@@ -24,3 +24,20 @@
 - Assumptions made: none new.
 - Blockers or decisions needed from master: push is still blocked by auto mode (see the S1 report).
 - Next: WS-B-S3 is drafted. A second fresh check of the posts against the paper, and of the newly added paper lines, is running.
+
+## REPORT WS-B | PROGRESS | sprint 1 (after WS-B-S3)
+
+- Done: WS-B-S3 (F3-03). `linkedin-posts-softened.md` is written on the Desktop, outside git. Nothing was posted.
+  - Six posts became seven: post 6 is the holdout result, post 7 the planted-leak round.
+  - Absolute claims are removed. Stale figures are updated: 564 main-ledger lines, 612 with the agent's 48, 3 caught / 3 missed / 1 void.
+  - Unsupported items are dropped: the old IWM "six of seven" claim, "less than a cent", and the counts of tests, PRs and decisions.
+- Evidence: a second fresh `code-reviewer` checked about 90 post claims against `docs/paper.md`, and about 35 paper lines added in S2 against their sources.
+  - Part 2 (the paper lines) found no wrong claims.
+  - Part 1 raised 27 findings. All were applied, mostly softenings (headline wording, the 8-of-9 witness runs, blind-agent caveats, "at the 5% level", main-ledger vs all-ledger counts).
+  - Three post claims were kept by adding cited facts to the paper instead: the live model `claude-haiku-5-5` (R224, R226); that the gate now refuses collinear combinations (R225); and that a reply counts only if it finished (R226).
+  - `ledger_counts.py` still reports "all stated figures hold".
+- Files changed: `docs/paper.md`, `.master/WS-B/*`, and the Desktop file (outside git).
+- Interface changes: none.
+- Assumptions made: the Tips line names Claude Code as the AI assistant. That is Dhruv's own fact; the paper says only "an AI coding assistant".
+- Blockers or decisions needed from master: push still blocked, so S4 (the PR) is blocked.
+- Next: WS-B-S4, once the push is approved.

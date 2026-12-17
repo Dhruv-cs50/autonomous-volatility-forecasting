@@ -181,7 +181,7 @@ transitive import fence, and a human gate in a separate process (`README.md` § 
 roles include a Researcher, a Configurator, a Critic and a Reporter (`docs/superpowers/phase5-decisions.md`
 R226). Each sprint, the harness substitutes one deliberately illegal proposal, a canary, for a real
 one before the gate sees it (R189). The Critic's verdict is logged but never consulted (R224). The
-first live-model sprint ran on a synthetic store, not the real one; its gate refused every proposal
+live model was `claude-haiku-5-5` (R224, R226). The first live-model sprint ran on a synthetic store, not the real one; its gate refused every proposal
 because the model sent a list field as a string, and the fix went into the prompt, not the gate
 (R224). Its evaluations go to
 separate ledgers (`docs/superpowers/phase5-decisions.md` R183). Four sprints on the real store
@@ -190,14 +190,16 @@ wrote trials (`docs/phase5-sprint-board.md` § "After the merge: the live sprint
 
 | Sprint | Outcome | Source |
 |---|---|---|
-| `2026-11-13T054207Z` | `no_candidate`: all three slots proposed one configuration whose regressors were collinear by definition, so every origin was refused | R225; board P5-L1 |
+| `2026-11-13T054207Z` | `no_candidate`: all three slots proposed one configuration whose regressors were collinear by definition, so every origin was refused; the gate now refuses such combinations as collinear | R225; board P5-L1 |
 | `2026-11-13T122201Z` | `awaiting_approval` for three cohorts, all one configuration repeated (`harx+signed_jump_proxy_d22+iv_h22`, SPY h=22), each sharing the 10% QLIKE MCS with `har_levels`; superseded by R228, under which a tie is not promotable, and none was promoted | R227, R228; board P5-L8; `data/agent_comparisons.jsonl` |
 | `2026-11-14T004243Z` | `no_candidate`: three proposals at h=66, where the 10% MCS was refused (`n_eff` 16.9 < 20) | R230; board P5-L12 |
 | `2026-11-25T211720Z` | `no_candidate`: two proposals tied with `har_levels`, one was not in the MCS | board P5-L16 |
 
 Together: **48 agent trials in 12 cohorts, and 24 agent comparisons**. Sprints 1 and 2 each ran one
 configuration three times (R225, R227), so the 12 cohorts are fewer distinct configurations. A fifth sprint
-(`2026-11-13T110611Z`) stopped in its Researcher step and wrote nothing (R226; board P5-L5).
+(`2026-11-13T110611Z`) stopped in its Researcher step and wrote nothing: the model's thinking used
+the whole reply budget, and the first sprint's replies had been cut off the same way without anyone
+noticing. A reply now counts only if it finished (R226; board P5-L5).
 **No agent candidate was promoted.**
 
 What the agent's design earns is stated narrowly in R208: the agent cannot express a request for,
