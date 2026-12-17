@@ -3,7 +3,9 @@
 Covers every ``.py`` under ``src/volab/models``, ``walkforward`` (forecasting), ``evaluators`` and
 ``compare`` (scoring and loss comparison). It fails on a ``date``/``datetime``/``Timestamp``/
 ``datetime64`` call whose arguments are all constants, and on any string constant that is an
-ISO date (``YYYY-MM-DD``, optionally with a time).
+ISO date (``YYYY-MM-DD``, optionally with a time). A constant here is a literal, a tuple of
+literals, or a name the same module binds to one, passed directly or star-unpacked (F1-05c's
+``dt.date(*_FIRST_TRUSTED)``).
 
 **This is a lint against hard-coded dates, not a leak test.** It catches the ``author5`` shape,
 a rule keyed to a window chosen after the event, and nothing else. A hindsight choice written any
@@ -32,9 +34,41 @@ ALLOWED = {
 }
 
 
-def _findings(path: Path) -> list[tuple[str, int, str]]:
+def _is_constant(node: ast.expr) -> bool:
+    return isinstance(node, ast.Constant) or (
+        isinstance(node, ast.Tuple) and all(isinstance(e, ast.Constant) for e in node.elts)
+    )
+
+
+def _module_constants(tree: ast.Module) -> set[str]:
+    """Names bound at module level to a constant or a tuple of constants (F1-05c)."""
+    names = set()
+    for stmt in tree.body:
+        if isinstance(stmt, ast.Assign) and _is_constant(stmt.value):
+            names |= {t.id for t in stmt.targets if isinstance(t, ast.Name)}
+        elif (
+            isinstance(stmt, ast.AnnAssign)
+            and isinstance(stmt.target, ast.Name)
+            and stmt.value
+            and _is_constant(stmt.value)
+        ):
+            names.add(stmt.target.id)
+    return names
+
+
+def _scan(source: str) -> list[tuple[int, str]]:
+    # shortcut: names are resolved only within the module; a constant imported from another
+    # module still passes. Upgrade if a plant or a review shows that shape.
+    tree = ast.parse(source)
+    constants = _module_constants(tree)
+
+    def constant(arg: ast.expr) -> bool:
+        if isinstance(arg, ast.Starred):
+            arg = arg.value
+        return _is_constant(arg) or (isinstance(arg, ast.Name) and arg.id in constants)
+
     found = []
-    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+    for node in ast.walk(tree):
         if isinstance(node, ast.Call):
             name = (
                 node.func.attr
@@ -42,12 +76,17 @@ def _findings(path: Path) -> list[tuple[str, int, str]]:
                 else getattr(node.func, "id", "")
             )
             args = [*node.args, *(keyword.value for keyword in node.keywords)]
-            if name in _CALLS and args and all(isinstance(a, ast.Constant) for a in args):
-                found.append((path.relative_to(_ROOT).as_posix(), node.lineno, ast.unparse(node)))
+            if name in _CALLS and args and all(constant(a) for a in args):
+                found.append((node.lineno, ast.unparse(node)))
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
             if _ISO.fullmatch(node.value):
-                found.append((path.relative_to(_ROOT).as_posix(), node.lineno, repr(node.value)))
+                found.append((node.lineno, repr(node.value)))
     return found
+
+
+def _findings(path: Path) -> list[tuple[str, int, str]]:
+    relative = path.relative_to(_ROOT).as_posix()
+    return [(relative, line, text) for line, text in _scan(path.read_text(encoding="utf-8"))]
 
 
 def test_no_date_literals_in_model_walkforward_or_scoring_code() -> None:
@@ -55,6 +94,21 @@ def test_no_date_literals_in_model_walkforward_or_scoring_code() -> None:
     assert files
     bad = [f for p in files for f in _findings(p) if (f[0], f[2]) not in ALLOWED]
     assert not bad, "hard-coded date literals: " + "; ".join(f"{p}:{n} {s}" for p, n, s in bad)
+
+
+def test_constants_passed_through_names_or_star_args_are_caught() -> None:
+    """F1-05c: ``variant_date_literal`` wrote ``dt.date(*_FIRST_TRUSTED)`` and passed the lint."""
+    source = (
+        "import datetime as dt\n"
+        "_FIRST: tuple[int, int, int] = (2017, 1, 3)\n"
+        "_YEAR = 2017\n"
+        "a = dt.date(*_FIRST)\n"
+        "b = dt.date(_YEAR, 1, 3)\n"
+        "c = dt.date(*(2017, 1, 3))\n"
+        "def f(day):\n"
+        "    return dt.date(*day), dt.date(day.year, 1, 3)\n"
+    )
+    assert [line for line, _ in _scan(source)] == [4, 5, 6]
 
 
 def test_every_allowed_entry_still_matches_something() -> None:
