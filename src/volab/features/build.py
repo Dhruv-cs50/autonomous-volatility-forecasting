@@ -97,11 +97,17 @@ DISTRIBUTION_COLUMN = "has_distribution"
 # sessions) for five, VIX (30 calendar days, about 21 sessions) for 22.
 IV_SERIES: dict[int, str] = {1: "VIX1D", 5: "VIX9D", 22: "VIX"}
 VVIX_SERIES = "VVIX"
+# Matched implied vol (exploratory, plan 2026-12-05): each ETF's own 30-day index, and a 3-month
+# S&P index for h66. VXN and RVX index the Nasdaq-100 and Russell 2000, close to QQQ and IWM but
+# not exact. Kept apart from IV_SERIES so the reveal's registered reads do not change.
+OWN_IV_SERIES: dict[str, str] = {"SPY": "VIX", "QQQ": "VXN", "IWM": "RVX"}
+IV_H66_SERIES = "VIX3M"
+MATCHED_IV_SERIES: tuple[str, ...] = ("VXN", "RVX", "VIX3M")
 FRED_SERIES: dict[str, str] = {"baa10y": "BAA10Y", "dgs10": "DGS10", "t10y2y": "T10Y2Y"}
 # Named rather than inferred: the panel holds one symbol's bars beside these, and a typo'd
 # ticker must not be able to pass itself off as an exogenous series or as the subject.
 EXOGENOUS_SERIES: frozenset[str] = frozenset(
-    {*IV_SERIES.values(), VVIX_SERIES, *FRED_SERIES.values()}
+    {*IV_SERIES.values(), VVIX_SERIES, *MATCHED_IV_SERIES, *FRED_SERIES.values()}
 )
 # Sessions in a year, for scaling an annualised implied vol to a horizon variance.
 SESSIONS_PER_YEAR = 252
