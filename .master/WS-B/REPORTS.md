@@ -51,3 +51,19 @@
 - Assumptions made: the posts' repo URL `…/autonomous-volatility-forecasting` matches `git remote get-url origin`.
 - Blockers or decisions needed: auto mode denied `git push -u origin agent/ws-b-drafts`, flagged as "Sensitive Information Leakage". The repo is public, so pushing publishes the draft paper, the script and `.master/WS-B/`. The PR to `main` is a second public act. Both need Dhruv's approval. I have not routed around the block, for example through GitHub MCP tools. If he declines, the work stays local in `../vol-lab-ws-b` on `agent/ws-b-drafts`.
 - Next: once Dhruv approves, run `git push -u origin agent/ws-b-drafts`, then `gh pr create --base main --head agent/ws-b-drafts --title "Draft paper from the committed record (F3-02)" --body-file .master/WS-B/PR_BODY.md`, and do not merge.
+
+## REPORT WS-B | DONE | sprint 1
+
+- Done: S1, S2, S3 and S4. Dhruv approved the push and the PR in this session ("Push and open PR"). The branch is pushed and PR #42 is open to `main`, not merged: https://github.com/Dhruv-cs50/autonomous-volatility-forecasting/pull/42
+- Evidence:
+  - `git push -u origin agent/ws-b-drafts` created the new branch.
+  - `gh pr create` returned the URL above.
+  - The app shows the PR bound to this session (0 checks reported at the time of reading).
+  - `python3 docs/paper/ledger_counts.py .` reports "all stated figures hold".
+- Files changed: `docs/paper.md`, `docs/paper/ledger_counts.py`, `.master/WS-B/*`, and the Desktop `linkedin-posts-softened.md` (outside git, not in the PR).
+- Interface changes: none.
+- Assumptions made: none new.
+- Blockers or decisions needed from master:
+  - PR #42 stacks on `agent/finish` (PR #41), so merge #41 first or retarget #42.
+  - The §5.4 F1-05d placeholder is yours to fill.
+- Next: idle.
