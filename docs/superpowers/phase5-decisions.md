@@ -1778,3 +1778,63 @@ log records which reads happened; it holds no market data.
 
 The change was made by the manager, who received the ruling directly. The auditor declined to act on
 a relayed approval, which is the behaviour the project asks of subagents.
+
+## R270 — B1-1: h=1 dropped, `MIN_STRIKES = 10`, and the option mirror read only by one exempted probe
+
+**Dhruv's ruling, 2026-12-17, relayed by the master session.** He was asked three questions,
+with B1-1's coverage table. His answers:
+- h=1: "Drop h=1 (Recommended)";
+- the strike threshold: "10, check SPY 2017 first (Recommended)";
+- the import ratchet: "Tool-only exemption (Recommended)".
+
+Before taking the number, `git grep` for R270–R279 across every local and remote ref found no use.
+
+**The data.**
+- The mirror is a sparse clone of 30 files: `{spy,qqq,iwm}/options_2016..2025.parquet`, 1,397,917,584
+  bytes, at `37f6c45`. Dhruv approved that download as "B: 2016-2025 only".
+- `docs/option-mirror-manifest.json` holds each file's SHA-256.
+- `tools/option_mirror.py look` prints the coverage table, saved as
+  `.master/WS-C/option-mirror-coverage.tsv`.
+
+**h=1.** The share of days whose chain has an expiry at or before one session ahead and another
+after it, both at least a day out, for 2016–2025:
+
+| | 2016 | 2017 | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| SPY | .28 | .41 | .60 | .62 | .63 | .62 | .68 | 1 | 1 | 1 |
+| QQQ | .21 | .21 | .21 | .22 | .22 | .49 | .68 | 1 | 1 | 1 |
+| IWM | .21 | .21 | .21 | .21 | .22 | .32 | .63 | .62 | .89 | 1 |
+
+An h=1 column would be null on most days before 2023. That would trip the walk-forward's coverage
+refusal. A fallback to a later expiry is ruled out, because it would no longer measure variance to
+one session ahead. h = 5, 22 and 66 are bracketed on every day.
+
+**`MIN_STRIKES = 10`.**
+- This is the share of bracketed days on which both legs have at least 10 strikes
+  `expiry_variance` would sum over. It is at least 0.96 for every symbol-year and h, with one
+  exception: SPY 2017 at h=22 is 0.82.
+- Dhruv asked for that dip to be explained first. All 46 short days have one leg on a Wednesday
+  weekly. Each was listed about five weeks out with 10–11 strikes, of which 8–9 are usable after 1–3
+  zero bids. The h=22 target, about 31 calendar days, falls on those new listings.
+- It is a listing pattern, not bad data. Those days are null, because a later expiry is never used
+  in place of a leg.
+
+**The ratchet.**
+- `tests/test_import_discipline.py` forbids `duckdb` in `src/volab/**` (`ALLOWED = {"store.py"}`) and
+  in every `tools/*.py`. The approved plan read the mirror with DuckDB both in a tool and in
+  `src/volab/ingest`, so it could not pass as written.
+- The ruling: one named exemption, `VENDOR_READERS = {"option_mirror.py": {"imports duckdb"}}`, in the
+  `tools/` scan only.
+  - That probe may import `duckdb` and nothing else the scan forbids.
+  - A second test fails if the exemption ever names a file that does not exist.
+  - The source `ALLOWED` is unchanged. Task 3's `derive` moves into the tool, so `src/volab` never
+    imports DuckDB.
+- **Why this is acceptable.** The ratchet exists so that reads of the volab store go through
+  `load_panel` and its seal. The mirror is not the store: it is untrusted vendor data outside the
+  repository, and its chains end before `dev_end`. The tool executes nothing from it and writes no
+  Parquet.
+
+**Also recorded.** The chains end on 2025-12-12 (SPY) and 2025-12-15 (QQQ, IWM), not on `dev_end`.
+Every MFIV series is null for its last 11–13 sessions.
+
+No evaluation, walk-forward run or agent sprint was run.

@@ -49,3 +49,22 @@ Blockers or decisions needed from master (Dhruv):
    c. a mirror reader in `store.py` (already ALLOWED, but the store is the volab store, not vendor files).
 4. Finding: chains end 2025-12-12 (SPY) and 2025-12-15 (QQQ, IWM), not `dev_end` 2025-12-31 as the design says. The last ~11-13 sessions of every MFIV series will be null; 2025 holds 238/239 days.
 Next: on Dhruv's answers: set MIN_STRIKES and record both decisions in the design's "Decided" list; commit the tool in whatever form (3) allows. Tasks 3-5 still wait for A to merge to main.
+
+## 2026-12-17 REPORT WS-C | DONE | sprint 1
+
+Done: Dhruv's B1-1 rulings applied ("Drop h=1", "10, check SPY 2017 first", "Tool-only exemption"). SPY 2017 dip explained. Tool committed. Decisions recorded as R270, in the design's "Decided" list and in the plan.
+Evidence:
+- SPY 2017 h=22: on 46 of 251 days one bracketing leg is below 10 usable strikes, so 0.82 of days pass. Every one of those 46 legs is a Wednesday weekly, listed about 5 weeks out with 10-11 strikes. After 1-3 zero bids, 8-9 are usable. The ~31-day target lands on exactly those new listings. This is a listing pattern, not bad data; those days stay null (no later expiry substituted). Probe: scratchpad `probe/spy2017.py`, not committed.
+- Tool 73ae8df: `tools/option_mirror.py` and its test. `tests/test_import_discipline.py` gains `VENDOR_READERS = {"option_mirror.py": {"imports duckdb"}}`, applied in the tools/ scan only, plus a test that the exemption names an existing file. Source ALLOWED is unchanged.
+- The committed tool's `look` reproduces `.master/WS-C/option-mirror-coverage.tsv` byte for byte (`cmp`).
+- MIN_STRIKES = 10 is final; the shortcut comment is replaced by a pointer to R270.
+- Targeted runs: test_import_discipline, test_option_mfiv, test_option_mirror_tool, test_daily_trigger, test_no_date_literals: 236 passed. ruff check, ruff format --check and mypy src are clean.
+- Full suite, run 3: 3120 passed, 82 failed. Every failure is DatasetNotFound or "store holds no ...", because the worktree has no gitignored data/curated|features. The ratchet failure is gone.
+- `git grep R27[0-9]` across every local and remote ref: unused before R270.
+Files changed: tools/option_mirror.py, tests/test_option_mirror_tool.py, tests/test_import_discipline.py, src/volab/ingest/option_mfiv.py, docs/superpowers/phase5-decisions.md (R270), docs/superpowers/specs/2026-12-15-option-implied-variance-b1-design.md, docs/superpowers/plans/2026-12-15-option-implied-variance-b1.md, .master/WS-C/*. The held-back patch is deleted.
+Interface changes: B1_HORIZONS = (5, 22, 66). Task 3's `derive` becomes a `derive` subcommand of tools/option_mirror.py, not part of src. `option_mfiv` keeps `parse_mfiv` and stays pure.
+Assumptions made:
+- test_import_discipline.py, the design, the plan and the decisions log were edited because the master's message relayed Dhruv's choice and asked for them to be recorded.
+- R270 is the only number used.
+Blockers or decisions needed from master: none.
+Next: Tasks 3-5, once the master says A merged (merge origin/main first).

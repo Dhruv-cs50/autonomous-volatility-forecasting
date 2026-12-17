@@ -29,6 +29,26 @@ ETF's own implied variance, at each forecast horizon, directly from that ETF's o
 - **B1 before B2 (Dhruv).**
 - **Approach 2 (Dhruv):** derive small daily series from the chains, and send them through A's
   exogenous path. The full chains never enter the store.
+- **After B1-1's numbers (Dhruv, 2026-12-17; R270).** The numbers are in
+  `.master/WS-C/option-mirror-coverage.tsv`, printed by `tools/option_mirror.py look`.
+  - **h=1 is dropped.** B1 covers h = 5, 22 and 66 only, so `B1_HORIZONS = (5, 22, 66)`: 9 series,
+    not 12. Before 2023 only 21–68% of days have a pair of expiries bracketing one session ahead;
+    h = 5, 22 and 66 are bracketed on every day of every symbol-year.
+  - **`MIN_STRIKES = 10`.** At that threshold at least 96% of bracketed days are usable at every
+    h and symbol-year, except SPY 2017 at h=22 (82%).
+    - SPY 2017's 46 short days all have one leg on a Wednesday weekly that was listed about five weeks
+      out with only 10–11 strikes. After 1–3 zero bids, 8–9 are usable. The h=22 target, about 31
+      calendar days, lands on exactly those new listings.
+    - This is a listing pattern, not bad data. Those days stay null under the rule against
+      substituting a later expiry.
+  - **The mirror is read only by `tools/option_mirror.py`**, the one probe that
+    `tests/test_import_discipline.py` lets import `duckdb`.
+    - Task 3's `derive` moves there and writes its CSV payloads to the gitignored folder.
+    - `src/volab` never imports DuckDB, and the source ratchet's `ALLOWED` is unchanged. This
+      replaces Goal 1's `volab.ingest.option_chains` reader.
+  - **The chains end before `dev_end`:** SPY on 2025-12-12, QQQ and IWM on 2025-12-15, not
+    2025-12-31. So the last 11–13 sessions of every MFIV series are null, and they are never
+    filled. 2025 holds 238 (SPY) and 239 (QQQ, IWM) chain days.
 
 ## Goals
 

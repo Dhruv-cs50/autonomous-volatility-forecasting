@@ -24,6 +24,19 @@ Builds on A: `docs/superpowers/plans/2026-12-05-matched-implied-vol-indices.md`,
 `MATCHED_IV_COLUMNS`, `OWN_DOMAIN`, the `matched-iv` cohorts) refer to A **as it lands**. Read A's
 merged code first and follow it where it differs from A's plan.
 
+## Changes after B1-1 (Dhruv, 2026-12-17; R270)
+
+These supersede the tasks below wherever they differ.
+- `B1_HORIZONS = (5, 22, 66)`: h=1 is dropped.
+- `MIN_STRIKES = 10`.
+- **The DuckDB read lives in `tools/option_mirror.py`, not in `src/volab/ingest/option_mfiv.py`.**
+  - Task 3's `derive` becomes a `derive` subcommand there. It writes the CSV payloads to
+    `data/vendor_payloads/option_mfiv/` through `archive_payload`.
+  - `option_mfiv.py` stays pure, and keeps `parse_mfiv`.
+  - `tests/test_import_discipline.py` exempts that one probe, for `imports duckdb` only.
+- **The chains end on 2025-12-12 (SPY) and 2025-12-15 (QQQ, IWM).** Every series is null after its
+  chain's last date.
+
 ## Global Constraints
 
 - **Start only after A (F2) is merged to `main`.** Work on a new branch from `main`.
