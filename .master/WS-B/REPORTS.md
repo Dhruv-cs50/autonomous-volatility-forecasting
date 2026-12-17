@@ -10,3 +10,17 @@
   - (3) No VaR/ES or Phase 3 results are reported (none were run, R139).
 - Blockers or decisions needed from master: none. Heads-up for S4: `origin/main..20d4055` is 25 commits, so a PR from this branch to `main` carries all of `agent/finish`. I will open it to `main` as briefed and say in its body that it stacks on `agent/finish`.
 - Next: WS-B-S2, a fresh reviewer number check.
+
+## REPORT WS-B | PROGRESS | sprint 1 (after WS-B-S2)
+
+- Done: WS-B-S2. A fresh `code-reviewer` subagent, given only the paper path, the repo and the pin sha, checked about 150 claims. It recomputed the ledger counts itself.
+  - It found no wrong numbers.
+  - It raised 13 citation, overclaim or stale-status findings. All are fixed, except #5 (the F1-05d placeholder), which is intended.
+  - The fixes are: the abstract now says 8 of 9 witness runs; the blind-variant caveats are added (own check only, `variant_targets` liveness unknown); A's status is corrected to designed/planned with F2-01..04 todo at `20d4055`; "superseded" is made consistent; the dev MCS figure is labelled dev-only; the E1/E2 Phase-2-era caveat is added; the R135/R136 citation is fixed; the data-terms readings are marked as from search excerpts; the §9 script claim is narrowed; the sprint-2 tie now cites `data/agent_comparisons.jsonl`, with a note that the configurations repeated; R102 is noted beside R115.
+  - Lines were also added so that the LinkedIn posts are backed: the 1-2% HAR figure (README), the Phase 4 lock and log and that no scheduler is installed (README), and the agent roles, canary, critic and synthetic first live test (R224, R226, R189).
+- Evidence: `python3 docs/paper/ledger_counts.py .` reports "all stated figures hold".
+- Files changed: `docs/paper.md`, `.master/WS-B/*`.
+- Interface changes: none.
+- Assumptions made: none new.
+- Blockers or decisions needed from master: push is still blocked by auto mode (see the S1 report).
+- Next: WS-B-S3 is drafted. A second fresh check of the posts against the paper, and of the newly added paper lines, is running.

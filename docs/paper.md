@@ -22,8 +22,9 @@ crashed after one look. Under the registered rule the champion at SPY h=1 is `gj
 erratum corrects. `gjr11_skewt` cannot be told apart from the three HAR variants on that window,
 so its lead is a ranking, not a significance claim. A round of ten planted leaks found the standing
 tests noticed 1 of the 8 that counted. New checks built after that round fail with the plants they
-were built for. Of seven later variants by an author who had not read the checks, 3 were caught,
-3 missed and 1 void. The paper states what the harness cannot show.
+were built for in 8 of 9 witness runs (one would not apply), which confirms the fixes and is not a
+detection rate. Of seven later variants by an author who had not read the checks, each check's own
+run caught 3, missed 3 and was void for 1; reruns of those variants are pending. The paper states what the harness cannot show.
 
 ## 1. The problem, and the claim
 
@@ -36,7 +37,7 @@ refusal has to be mechanical and live in the data layer.
 The claim is therefore narrow (`README.md` § "Why the harness owns truth"): a harness that counts
 its trials, reports confidence sets instead of a single winner, and can show its leakage tests
 failing on demand. Beating HAR is explicitly not the claim; the README notes that published wins
-over HAR are small and often calibration. The pre-registration makes the same point formally:
+over HAR are 1-2% and often just calibration. The pre-registration makes the same point formally:
 a run in which a HAR variant wins is a successful run (`docs/holdout-preregistration.md` §3).
 
 ## 2. The harness
@@ -91,7 +92,11 @@ future and checked that the table did not move. Two planted defects escaped it a
 | E1, a band predicate on the next return | 100 of 100 pass | catches it | — |
 | E2, a memoised full-sample statistic | 0 of 100 fail | cannot see it | catches it |
 
-E1 is reproducible from a checkout with `tools/reproduce_e1.py` (`README.md`, same section). A
+"As a class" refers to the point-in-time suite: the whole Phase 1 suite did notice E1, through one
+hand-written value test whose returns happen to land in the band, which the README calls incidental
+rather than a defence. These figures record what those methods did on the Phase 2-era tree, not a
+count of today's suite. E1 is reproducible from a checkout with `tools/reproduce_e1.py` (`README.md`,
+same section). A
 sampled sweep has stated power, not proof: E1 changes one row, visible at only 52 of 2,312 real
 sessions (2.2%) (`README.md` § "What truncation equivalence does not catch").
 
@@ -115,13 +120,14 @@ effective sample `n_eff` is at least 20, and an MCS at level α only where `n_ef
 
 ### 2.6 Phases 3 to 5, briefly
 
-- **Phase 3** built a horizon-matched implied-vol contestant, `har_rv_iv`, and decision evaluators
-  that score the VaR and Expected Shortfall a forecast implies with the Fissler-Ziegel loss
-  (`docs/superpowers/phase3-decisions.md` R136, R137). The IV contestant was **built, tested and
+- **Phase 3** built a horizon-matched implied-vol contestant, `har_rv_iv` (`docs/superpowers/phase3-decisions.md`
+  R135, R136), and decision evaluators that score the VaR and Expected Shortfall a forecast implies
+  with the Fissler-Ziegel loss (R137). The IV contestant was **built, tested and
   held**: by the user's decision no Phase 3 walk-forward wrote a ledger line before the reveal
   (R139), and Phase 3 contestants are fenced out of the registered read (R140;
   `docs/holdout-preregistration.md` §5). This paper reports no Phase 3 results.
-- **Phase 4** built unattended daily runs. The daily path appends nothing to the reported ledgers,
+- **Phase 4** built unattended daily runs, with a run log and a lock (`README.md` § "Status"); nothing
+  in the repository installs a scheduler (`README.md` § "Running it unattended"). The daily path appends nothing to the reported ledgers,
   but that guarantee was demoted from "by construction" to "tested discipline" once the daily path
   could reach the writers through the import graph (`docs/superpowers/phase4-decisions.md` R163).
   No live forecast record is reported here.
@@ -135,7 +141,7 @@ The suite passed 3,191 tests in 12 min 17 s at `658cfae` (`docs/finish-sprint-bo
 
 `data/trials.jsonl` had **414** lines at registration and at read (`docs/holdout-preregistration.md`
 §4; `docs/holdout-results.md` § "What was read, and how often"). Every run before the holdout read
-is still in the file; none was superseded (`docs/holdout-preregistration.md` §4):
+is still in the file, including the superseded ones; none was removed (`docs/holdout-preregistration.md` §4):
 
 | Run | Commit | Lines | Why |
 |---|---|---|---|
@@ -163,14 +169,21 @@ closed form from R127 on, so it has no Monte Carlo error (same file, §1).
 (`docs/holdout-results.md` § "What was read, and how often").
 
 **Development results are not comparable with the holdout's.** The development runs used stride 5
-and a different window (`docs/holdout-results.md` § "Losses"). For orientation only: on the clean
-recorded development run, the 10% QLIKE MCS at h=1 held all seven contestants on each of SPY, QQQ
-and IWM (`data/comparisons.jsonl`, run `2026-10-28T11:55:57`, printed by `docs/paper/ledger_counts.py`).
+and a different window (`docs/holdout-results.md` § "Losses"). One development figure, as a
+development fact only and not to be set against any holdout set: on the clean recorded development
+run (stride 5), the 10% QLIKE MCS at h=1 held all seven contestants on each of SPY, QQQ and IWM
+(`data/comparisons.jsonl`, run `2026-10-28T11:55:57`, printed by `docs/paper/ledger_counts.py`).
 
 ### 3.2 The research agent's ledger
 
-Phase 5 added an LLM research agent behind a closed vocabulary with no date in any tool and a
-transitive import fence (`README.md` § "Status"). Its evaluations go to
+Phase 5 added an LLM research agent behind a closed vocabulary with no date in any tool, a
+transitive import fence, and a human gate in a separate process (`README.md` § "Status"). Its model
+roles include a Researcher, a Configurator, a Critic and a Reporter (`docs/superpowers/phase5-decisions.md`
+R226). Each sprint, the harness substitutes one deliberately illegal proposal, a canary, for a real
+one before the gate sees it (R189). The Critic's verdict is logged but never consulted (R224). The
+first live-model sprint ran on a synthetic store, not the real one; its gate refused every proposal
+because the model sent a list field as a string, and the fix went into the prompt, not the gate
+(R224). Its evaluations go to
 separate ledgers (`docs/superpowers/phase5-decisions.md` R183). Four sprints on the real store
 wrote trials (`docs/phase5-sprint-board.md` § "After the merge: the live sprints"; counts from
 `docs/paper/ledger_counts.py`):
@@ -178,11 +191,12 @@ wrote trials (`docs/phase5-sprint-board.md` § "After the merge: the live sprint
 | Sprint | Outcome | Source |
 |---|---|---|
 | `2026-11-13T054207Z` | `no_candidate`: all three slots proposed one configuration whose regressors were collinear by definition, so every origin was refused | R225; board P5-L1 |
-| `2026-11-13T122201Z` | `awaiting_approval` for three cohorts, each a tie with `har_levels`; superseded by R228, under which a tie is not promotable, and none was promoted | R228; board P5-L8 |
+| `2026-11-13T122201Z` | `awaiting_approval` for three cohorts, all one configuration repeated (`harx+signed_jump_proxy_d22+iv_h22`, SPY h=22), each sharing the 10% QLIKE MCS with `har_levels`; superseded by R228, under which a tie is not promotable, and none was promoted | R227, R228; board P5-L8; `data/agent_comparisons.jsonl` |
 | `2026-11-14T004243Z` | `no_candidate`: three proposals at h=66, where the 10% MCS was refused (`n_eff` 16.9 < 20) | R230; board P5-L12 |
 | `2026-11-25T211720Z` | `no_candidate`: two proposals tied with `har_levels`, one was not in the MCS | board P5-L16 |
 
-Together: **48 agent trials in 12 cohorts, and 24 agent comparisons**. A fifth sprint
+Together: **48 agent trials in 12 cohorts, and 24 agent comparisons**. Sprints 1 and 2 each ran one
+configuration three times (R225, R227), so the 12 cohorts are fewer distinct configurations. A fifth sprint
 (`2026-11-13T110611Z`) stopped in its Researcher step and wrote nothing (R226; board P5-L5).
 **No agent candidate was promoted.**
 
@@ -253,7 +267,7 @@ it (`docs/superpowers/holdout-reveal-decisions.md` R237). The confidence set its
 | `har_levels` | no significant difference | 0.1668 | 0.1375 |
 | `har_semilog` | no significant difference | 0.5064 | 0.4858 |
 | `har_levels_mz` | no significant difference | 0.2044 | 0.1958 |
-| `egarch11_skewt` | withheld: EGARCH's Monte Carlo error was never measured (R115) | — | — |
+| `egarch11_skewt` | withheld: EGARCH's Monte Carlo error was never measured (R115; R237 names the same withholding R102) | — | — |
 
 So the champion cannot be told apart from the three HAR variants on this window, which the
 pre-registration counts as a successful run (`docs/holdout-results.md` § "Headline"; §3 of the
@@ -342,7 +356,10 @@ Seven new variants, one per check, by an author who had not opened `tests/`, `to
 | LG-2.1 scoring | **missed**, and liveness on the probe's window was not shown, so the miss is unconfirmed |
 | LG-2.2 date lint | **missed** |
 
-**3 caught, 3 missed, 1 void, from seven plants: a small sample, not a detection rate.** Provenance
+**3 caught, 3 missed, 1 void, from seven plants: a small sample, not a detection rate.** Each result
+is from the variant's own check only: whether any other check caught the three misses is unknown,
+because those reruns were lost. The liveness of `variant_targets` is also unknown, so its catch is
+not shown to be on a live plant. Provenance
 is weaker than for the first round: the clone and the tool's log were lost when `/private/tmp` was
 cleared, so the figures come from the auditor's report of output it saw (same section). The misses
 have stated mechanisms (same section): the date lint inspects only calls whose arguments are all
@@ -378,7 +395,8 @@ run.
 - **FRED's `as_of` is an assumption.** The keyless endpoint serves only the latest vintage, so
   publication dates are modelled as a one-session lag (`README.md` § "Known limitations";
   `docs/superpowers/phase1-decisions.md` R31).
-- **The leak checks have known holes**: the open misses in §5.4 (pending F1-05d); a cache at a fixed
+- **The leak checks have known holes**: the misses in §5.4 (at `20d4055` fixes for the lint and LG-2.1 are committed, and their reruns are
+  not yet recorded: `docs/finish-sprint-board.md` F1-05d); a cache at a fixed
   path that an earlier, unhooked process seeded is read silently, and I/O inside C extensions emits
   no audit event (`docs/leak-gap-checks-design.md`, rule item 5, "Known limits"); and no plant has
   targeted `store.py`, the seal or the reveal (`docs/leak-plant-round.md` § "What is being
@@ -393,18 +411,20 @@ run.
 ## 7. Data and redistribution
 
 `data/vendor_payloads/` holds raw vendor responses, so the public repository redistributes them.
-Research for Dhruv's decision found no redistribution right for the Nasdaq and Cboe files, and a
-Moody's copyright notice on FRED's `BAA10Y` that prohibits redistribution
-(`docs/data-provider-terms.md`; not legal advice). The repository stays public for now
+Research for Dhruv's decision read Nasdaq's terms as granting no redistribution right, found none
+for the Cboe files (to be treated as not granted), and found a Moody's copyright notice on FRED's
+`BAA10Y` that prohibits redistribution (`docs/data-provider-terms.md`). These readings came from
+search excerpts, not the live pages, and are not legal advice (same file, "Not checked"). The repository stays public for now
 (`docs/finish-sprint-board.md` F3-01).
 
 ## 8. Future work
 
 None of the following has results, and none is part of the holdout claim:
 
-- **A, matched implied-vol indices** (VXN, RVX and VIX3M, and a contestant on each ETF's own index),
-  being built; running its cohorts is Dhruv's decision (`docs/finish-sprint-board.md` § "Sprint
-  F2").
+- **A, matched implied-vol indices** (VXN, RVX and VIX3M, and a contestant on each ETF's own index).
+  Designed and planned; at `20d4055` its build stories F2-01 to F2-04 are todo, and a workstream to
+  build it was starting. Running its cohorts is Dhruv's decision (`docs/finish-sprint-board.md`
+  § "Sprint F2" and § "Workstreams").
 - **B1, option-implied variance**: model-free implied variance from each ETF's own option chain.
   Exploratory, on 2016-2025 only, because the 2026 holdout is spent and the chain data ends in
   December 2025; it makes no confirmatory claim
@@ -420,8 +440,10 @@ None of the following has results, and none is part of the holdout claim:
 
 All read-only, from a checkout:
 
-- `python3 docs/paper/ledger_counts.py .` prints every ledger count in §3 and §4.2 and asserts the
-  figures stated.
+- `python3 docs/paper/ledger_counts.py .` prints the ledger counts by run and asserts the totals
+  (564, 108 dirty, 150, 48, 12 cohorts, 4 sprints, 76, 24, 81 audit lines, 39 looks). The other
+  ledger figures (414, 462, 612, 52) are in the cited documents, and 414 is also printed as
+  564 - 150.
 - `python -m volab.leaderboard` prints every contestant, confidence set and DM pair; the holdout run
   is the section headed `run 2026-12-14T22:31:36.544078+00:00 sha 82e0190f`
   (`docs/holdout-results.md` § "Reproducing").

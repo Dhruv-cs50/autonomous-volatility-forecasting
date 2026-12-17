@@ -6,8 +6,8 @@ Owned: `docs/paper.md`, `docs/paper/`, `.master/WS-B/`, and `linkedin-posts-soft
 | ID | Story | Owner | Depends on | Acceptance | Status |
 |----|-------|-------|------------|------------|--------|
 | WS-B-S1 (F3-02) | Draft `docs/paper.md` from the committed record, every number cited; F1-05d placeholder | manager (writer) | none | complete draft; every number names a committed file; `docs/paper/ledger_counts.py` reproduces the ledger counts | done (commit "WS-B-S1") |
-| WS-B-S2 | Number check by a fresh reviewer; fix findings | reviewer subagent, then manager | S1 | every finding fixed or answered | in progress |
-| WS-B-S3 (F3-03) | Softened LinkedIn posts, each claim backed by the paper | manager (writer) | S2 | file written outside git; claims matched to paper | todo |
+| WS-B-S2 | Number check by a fresh reviewer; fix findings | reviewer subagent, then manager | S1 | every finding fixed or answered | done (commit "WS-B-S2") |
+| WS-B-S3 (F3-03) | Softened LinkedIn posts, each claim backed by the paper | manager (writer) | S2 | file written outside git; claims matched to paper | in progress |
 | WS-B-S4 | PR from `agent/ws-b-drafts` to `main`, not merged | manager | S2 | PR open, link in DONE report | todo |
 
 ## Risks and blockers
