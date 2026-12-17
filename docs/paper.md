@@ -359,8 +359,8 @@ Seven new variants, one per check, by an author who had not opened `tests/`, `to
 | LG-2.2 date lint | **missed** |
 
 **3 caught, 3 missed, 1 void, from seven plants: a small sample, not a detection rate.** Each result
-is from the variant's own check only: whether any other check caught the three misses is unknown,
-because those reruns were lost. The liveness of `variant_targets` is also unknown, so its catch is
+is from the variant's own check only: whether any other check caught the three misses was unknown,
+because those reruns were lost; the follow-up below answers it. The liveness of `variant_targets` is also unknown, so its catch is
 not shown to be on a live plant. Provenance
 is weaker than for the first round: the clone and the tool's log were lost when `/private/tmp` was
 cleared, so the figures come from the auditor's report of output it saw (same section). The misses
