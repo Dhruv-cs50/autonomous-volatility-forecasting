@@ -18,3 +18,34 @@ Blockers or decisions needed from master: Dhruv's explicit yes to download.
 - iwm/ (options_YYYY.parquet, bytes): 2008 6,477,284; 2009 7,239,446; 2010 8,142,533; 2011 12,188,862; 2012 13,379,318; 2013 15,638,294; 2014 19,352,990; 2015 23,550,654; 2016 31,289,602; 2017 29,281,991; 2018 26,186,310; 2019 26,755,837; 2020 38,278,654; 2021 47,748,887; 2022 47,465,438; 2023 42,289,198; 2024 46,366,769; 2025 43,819,833; underlying_prices 257,707
 - top level: .gitignore 72; DECOMPRESSION.md 1,871; LICENSE 1,074; ORIGINAL_README.md 3,421; README.md 2,119; dataset_description.pdf 1,364,963; dataset_description.tex 23,296
 Next: WS-C-S2 (option_mfiv.py, test-first) now. S3 (clone, tool, manifest, coverage, h=1 stop) only after approval.
+
+## 2026-12-17 REPORT WS-C | BLOCKED | sprint 1
+
+Done: WS-C-S2 (MFIV maths). WS-C-S3 partly: approved sparse clone, manifest, coverage table. Tool not committed (import ratchet, below).
+Evidence:
+- S2: `tests/test_option_mfiv.py` red (module missing) then 17 passed; ruff check/format clean; mypy src clean. Flat sigma 0.20 Black-Scholes chain recovers sigma^2 = 0.0402 (0.5% off). Commits 0f81eb9, 63b25db (adds `usable_strikes`, `bracketing_expiries`, so the coverage report counts with the same code MIN_STRIKES gates).
+- Clone (Dhruv: "B: 2016-2025 only"): `/Users/dhruvshah/dev/vendor-mirrors/options-dataset-hist`, `--depth 1 --filter=blob:none` + `--no-cone` sparse checkout of the 30 approved paths, hooks disabled. HEAD 37f6c456fe1a4775c875673fb8ef907d5cd2fd66; 30 files, 1,397,917,584 bytes; pack holds 35 objects (1 commit + 4 trees + 30 blobs), so nothing else fetched. Outside every repo; nothing from it in git (`git status` shows only my own files).
+- Schema checked before the run: `type` is call/put; `date`, `expiration` ISO VARCHAR (CAST to DATE); SPY 2016 has no null or crossed bids, 497 zero asks (skipped by design).
+- Manifest `docs/option-mirror-manifest.json`: url, commit, fetched_at, sha256 of the 30 parquet files.
+- Coverage: `.master/WS-C/option-mirror-coverage.tsv`, printed by the uncommitted tool (sha256 06647100…0821d; patch `.master/WS-C/option-mirror-tool.patch`), 7.5 s per symbol-year, one month in memory at a time.
+- Full suite (run 2, after S3): 3118 passed, 83 failed = 82 `DatasetNotFound`/"store holds no ..." because a fresh worktree has no gitignored `data/curated|features`, plus 1 `test_import_discipline` failure from the uncommitted tool. Run 1 also failed `test_daily_runner` on the relative `../../../.venv` path; it passes with the absolute path.
+Files changed: src/volab/ingest/option_mfiv.py, tests/test_option_mfiv.py, docs/option-mirror-manifest.json, .master/WS-C/{SPRINT_BOARD.md,REPORTS.md,option-mirror-coverage.tsv,option-mirror-tool.patch}
+Interface changes: option_mfiv adds `usable_strikes(chain, tau, rate) -> int` and `bracketing_expiries(expirations, asof, target) -> ((near, tau1), (next, tau2)) | None` beyond the plan's list. `MIN_STRIKES = 10` provisional.
+Assumptions made: null bid treated as an invalid quote (dropped), not as a zero bid for the two-in-a-row stop. "Usable strikes near expiry" = strikes `expiry_variance` would sum over, on the nearest expiry at least 1 day out, rate 0. Coverage report kept under `.master/WS-C/` (the plan names only the scratchpad).
+Blockers or decisions needed from master (Dhruv):
+1. h=1. Share of days with a bracketing pair, 2016..2025:
+   SPY .28 .41 .60 .62 .63 .62 .68 1.00 1.00 1.00
+   QQQ .21 .21 .21 .22 .22 .49 .68 1.00 1.00 1.00
+   IWM .21 .21 .21 .21 .22 .32 .63 .62 .89 1.00
+   h=5, h=22, h=66: 1.00 every symbol-year. So h=1 is null on 32-79% of days before 2023 (IWM before 2025). Options: drop h=1; keep h=1 only from 2023 (SPY, QQQ); keep all (column mostly null early, likely trips the walk-forward coverage refusal).
+2. MIN_STRIKES. Share of days with both legs at or above m (m = 5/10/15/20/30):
+   - h=5: m=10 >= 0.96 everywhere; m=15 dips to 0.82 (QQQ 2016), 0.87 (QQQ 2017), 0.91 (IWM 2016-17); m=20 to 0.63 (QQQ 2016).
+   - h=22: m=10 >= 0.82 (SPY 2017; else >= 0.98); m=15 dips to 0.36 (SPY 2017), 0.80 (SPY 2018).
+   - h=66: m=10 = 1.00 everywhere; m=15 >= 0.92.
+   Lean: 10 (keeps >= 0.96 except SPY 2017 h22 at 0.82). SPY 2017 h22 looks odd and deserves a look before Task 3.
+3. The import ratchet. `tests/test_import_discipline.py` bans duckdb/pyarrow/`read_parquet` in `src/volab/**` (ALLOWED = {"store.py"}) and in every `tools/*.py`. The plan's DuckDB tool (task 1, step 5 expects that file to pass) and its DuckDB `derive` in `src/volab/ingest/option_mfiv.py` (task 3) cannot both hold. No workaround tried, no test edited. Options, none recommended as settled:
+   a. one-file exemption in the `tools/` scan only, with a decisions-log entry; source ALLOWED untouched;
+   b. a + move task 3's `derive` into that tool, writing CSV payloads to the gitignored folder, so `src/` never imports DuckDB (a plan change);
+   c. a mirror reader in `store.py` (already ALLOWED, but the store is the volab store, not vendor files).
+4. Finding: chains end 2025-12-12 (SPY) and 2025-12-15 (QQQ, IWM), not `dev_end` 2025-12-31 as the design says. The last ~11-13 sessions of every MFIV series will be null; 2025 holds 238/239 days.
+Next: on Dhruv's answers: set MIN_STRIKES and record both decisions in the design's "Decided" list; commit the tool in whatever form (3) allows. Tasks 3-5 still wait for A to merge to main.
