@@ -100,7 +100,14 @@ class HarRvIv:
         column = f"iv_var_h{view.horizon}"
         # Not a data problem: ``evaluate`` never hands a horizon the domain refuses, so a view
         # without the column is wiring, and a ``SchemaError`` would file it as an unfittable window.
-        if column not in view.row.index or column not in view.training.columns:
+        # The declared horizons too, not only the column's presence: ``iv_var_h66`` exists since
+        # the matched-IV columns (VIX3M), and this contestant must still refuse h=66 as wiring.
+        declared = dict(DOMAIN.per_horizon)
+        if (
+            declared.get(view.horizon) != column
+            or column not in view.row.index
+            or column not in view.training.columns
+        ):
             raise ValueError(
                 f"{self.name} has no {column!r} in the view at h={view.horizon}: it declares a "
                 f"column at h={[at for at, _ in DOMAIN.per_horizon]} only"

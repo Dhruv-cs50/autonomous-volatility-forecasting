@@ -132,6 +132,11 @@ def _realized_columns() -> tuple[str, ...]:
 # they are made of.
 HAR_COLUMNS: tuple[str, ...] = tuple(f"{name}_proxy" for name in HAR_WINDOWS)
 
+# The matched-IV columns (exploratory, plan 2026-12-05), appended last so every existing column
+# keeps its position. Out of the agent vocabulary, and null in the reveal's holdout rows, whose
+# panel reads ``EXOGENOUS_READS`` alone.
+MATCHED_IV_COLUMNS: tuple[str, ...] = ("iv_own_h22", "iv_var_own_h22", "iv_h66", "iv_var_h66")
+
 # Exactly the spec's table, in order.
 FEATURE_COLUMNS: tuple[str, ...] = (
     *_realized_columns(),
@@ -141,6 +146,7 @@ FEATURE_COLUMNS: tuple[str, ...] = (
     "vvix",
     *FRED_SERIES,
     DISTRIBUTION_COLUMN,
+    *MATCHED_IV_COLUMNS,
 )
 COLUMNS: tuple[str, ...] = (*MANDATORY_COLUMNS, *FEATURE_COLUMNS)
 
@@ -418,6 +424,13 @@ def build_features(
     data["vvix"] = _exogenous_column(panel, VVIX_SERIES, CLOSE_COLUMN, sessions)
     for name, series in FRED_SERIES.items():
         data[name] = _exogenous_column(panel, series, VALUE_COLUMN, sessions)
+    # A subject with no matched index reads a series no panel carries, so its columns are null.
+    own = _exogenous_column(panel, OWN_IV_SERIES.get(symbol, ""), CLOSE_COLUMN, sessions)
+    data["iv_own_h22"] = own
+    data["iv_var_own_h22"] = (own / 100) ** 2 * (22 / SESSIONS_PER_YEAR)
+    h66 = _exogenous_column(panel, IV_H66_SERIES, CLOSE_COLUMN, sessions)
+    data["iv_h66"] = h66
+    data["iv_var_h66"] = (h66 / 100) ** 2 * (66 / SESSIONS_PER_YEAR)
 
     # Nullable rather than object-with-NaN, so a gap session's unknown flag keeps the column's
     # dtype deterministic instead of turning it into a column of Python objects.
