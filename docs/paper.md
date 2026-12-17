@@ -4,7 +4,7 @@
 
 Every number in this paper cites the committed file it comes from. **Citations are pinned to commit
 `20d4055`** (branch `agent/finish`), because some sources, `docs/leak-plant-round.md` in
-particular, will change when the F1-05d reruns land. A citation names a file and a ruling (`R237`),
+particular, changed when the F1-05d reruns landed; §5.4's follow-up paragraph cites `1404d6d`. A citation names a file and a ruling (`R237`),
 a section heading, or a board row; paths are relative to the repository root. Counts read straight
 from the ledgers are printed, and asserted, by `python3 docs/paper/ledger_counts.py .`, which reads
 only.
@@ -370,13 +370,27 @@ file outside the repository, which the check's recorded on-disk limit already al
 variant drops extreme-outcome origins and shrinks the requested count with them, so the accounting
 still balances.
 
-> **PLACEHOLDER: F1-05d reruns (the master session fills this in).**
-> To go here, from the committed record once F1-05d lands:
-> - the date-lint and LG-2.1 fixes, each run against its blind variant;
-> - `variant_model_inputs` rescored with the repaired probe;
-> - the three misses rerun against all seven checks;
-> - LG-1.4's fit-time limit, as recorded.
-> Until then, no F1-05d result is claimed anywhere in this paper.
+**Follow-up (F1-05d).** Citations in this paragraph are pinned to `1404d6d`, where the follow-up
+is recorded (`docs/leak-plant-round.md` § "Follow-up (F1-05d, December 2026)"; R240 in
+`docs/superpowers/phase5-decisions.md`). Two checks were changed: the date lint now treats a name
+bound to a constant in the same module, or a star-unpacked tuple, as a constant; and LG-2.1 gained
+a fourth check, on `scoreable_origins`, which the variant changed and checks 1 to 3 never called.
+The tool's probe was fixed, and every F1-05c miss was rerun against all seven checks in a fresh
+clone whose baseline passed 3,196 tests:
+
+| Variant | All seven checks | Wider run |
+|---|---|---|
+| scoring | **caught** by LG-2.1 check 4, live (scoreable origins 1,507 to 1,495) | not needed |
+| date literal | **caught** by LG-2.2 | not needed |
+| model inputs | **missed** | caught by `tests/test_recalibrated.py`, 5 failures |
+| isolation | **missed** | caught by the whole suite, 23 failures in `tests/test_garch.py` |
+
+After the follow-up, five of the seven variants are caught by their own check and all seven by the
+whole suite. That is still seven plants, two of them caught by checks fixed after seeing them, so it
+is not a detection rate. The model-inputs variant shifts `target_as_of` the same way in both runs a
+truncation check compares, which is outside what LG-1.5 can see; the isolation variant writes state
+during a model fit, and LG-1.4's write hook wraps feature builds only. That fit-time gap is recorded,
+not closed (`docs/leak-gap-checks-design.md`, rule item 5, "Known limits").
 
 **An honest new score needs a fresh round**: new plants from an independent author, registered
 before any run (`docs/leak-gap-checks-design.md` § "How a check counts as working"). None has been
@@ -397,8 +411,7 @@ run.
 - **FRED's `as_of` is an assumption.** The keyless endpoint serves only the latest vintage, so
   publication dates are modelled as a one-session lag (`README.md` § "Known limitations";
   `docs/superpowers/phase1-decisions.md` R31).
-- **The leak checks have known holes**: the misses in §5.4 (at `20d4055` fixes for the lint and LG-2.1 are committed, and their reruns are
-  not yet recorded: `docs/finish-sprint-board.md` F1-05d); a cache at a fixed
+- **The leak checks have known holes**: the two variants in §5.4 that only checks outside the LG set catch, including LG-1.4's fit-time gap (`1404d6d`); a cache at a fixed
   path that an earlier, unhooked process seeded is read silently, and I/O inside C extensions emits
   no audit event (`docs/leak-gap-checks-design.md`, rule item 5, "Known limits"); and no plant has
   targeted `store.py`, the seal or the reveal (`docs/leak-plant-round.md` § "What is being
