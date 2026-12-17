@@ -41,3 +41,13 @@
 - Assumptions made: the Tips line names Claude Code as the AI assistant. That is Dhruv's own fact; the paper says only "an AI coding assistant".
 - Blockers or decisions needed from master: push still blocked, so S4 (the PR) is blocked.
 - Next: WS-B-S4, once the push is approved.
+
+## REPORT WS-B | BLOCKED | sprint 1
+
+- Done: S1 (paper), S2 (number check, findings fixed) and S3 (softened LinkedIn posts, Desktop, outside git) are all committed locally on `agent/ws-b-drafts`: `6dbc8a3`, `6e6bbd0`, `5cdd1d5`, plus this report's commit. The S4 PR body is ready in `.master/WS-B/PR_BODY.md`.
+- Evidence: see the S1 to S3 reports above. `python3 docs/paper/ledger_counts.py .` reports "all stated figures hold".
+- Files changed: `docs/paper.md`, `docs/paper/ledger_counts.py`, `.master/WS-B/{SPRINT_BOARD,REPORTS,PR_BODY}.md`, and the Desktop `linkedin-posts-softened.md`.
+- Interface changes: none.
+- Assumptions made: the posts' repo URL `…/autonomous-volatility-forecasting` matches `git remote get-url origin`.
+- Blockers or decisions needed: auto mode denied `git push -u origin agent/ws-b-drafts`, flagged as "Sensitive Information Leakage". The repo is public, so pushing publishes the draft paper, the script and `.master/WS-B/`. The PR to `main` is a second public act. Both need Dhruv's approval. I have not routed around the block, for example through GitHub MCP tools. If he declines, the work stays local in `../vol-lab-ws-b` on `agent/ws-b-drafts`.
+- Next: once Dhruv approves, run `git push -u origin agent/ws-b-drafts`, then `gh pr create --base main --head agent/ws-b-drafts --title "Draft paper from the committed record (F3-02)" --body-file .master/WS-B/PR_BODY.md`, and do not merge.
