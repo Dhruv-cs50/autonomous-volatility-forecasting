@@ -32,3 +32,18 @@ Assumptions made: plan's file list missed `tests/test_config.py` and `tests/test
 Risk: the whole suite is red on the real-data leak tests from this commit until Task 4 ingests the series (plan-accepted).
 Next: WS-A-S2.
 
+## REPORT WS-A | PROGRESS | sprint 1 | WS-A-S2 done (2026-12-17)
+
+Done: WS-A-S2 = plan task 2, commit 8b6a967.
+Evidence:
+- RED: `pytest tests/test_matched_iv_features.py` -> `ImportError: cannot import name 'MATCHED_IV_COLUMNS'`.
+- GREEN: plan step-4 set (`test_matched_iv_features, test_features_build, test_features_cli, test_agent_vocabulary, test_truncation_equivalence, test_reveal`) -> 272 passed, 1 failed: `test_the_span_fix_did_not_move_the_persisted_feature_table` (KeyError: persisted har_daily lacks the four new columns; Task 4 rebuild fixes it).
+- Wider feature consumers (agent_rehearsal, curate, evaluators_cli, harx, point_in_time, store_guard, store_write, walkforward, daily_forecast, model_input_truncation, recalibrated, compare, iv_model) -> 785 passed, 2 failed: `test_walkforward::test_the_per_origin_rows_are_byte_identical_to_the_persisted_table` (same KeyError, Task 4), and `test_iv_model::test_a_view_without_the_matched_column_is_a_value_error_not_a_data_problem` -> fixed, see below; `test_iv_model.py` + new file -> 30 passed, test_iv_model.py unchanged.
+- ruff check, ruff format --check, mypy src clean. New file: 13 tests, 2.8 s.
+Tests (new): test_own_iv_follows_the_subject[QQQ-VXN, IWM-RVX, SPY-VIX], test_a_subject_without_a_matched_index_gets_nulls, test_iv_h66_is_vix3m_scaled_to_66_sessions, test_a_gap_in_vxn_stays_null, test_existing_columns_do_not_move[SPY, QQQ, IWM, TEST], test_a_reveal_style_panel_builds_with_null_matched_columns, test_registered_forecasts_do_not_move (PHASE3_IV, h=22, NaN-safe frame compare, check_exact), test_the_new_columns_are_last_and_out_of_vocabulary.
+Files changed: src/volab/features/{build.py, __main__.py}, src/volab/agent/vocabulary.py, src/volab/models/iv.py, tests/{test_agent_vocabulary.py, test_features_build.py (SPEC_COLUMNS +4), test_matched_iv_features.py}.
+Interface changes: `MATCHED_IV_COLUMNS`; `FEATURE_COLUMNS`/`COLUMNS` gain 4 trailing columns; `VOCABULARY` value unchanged.
+Finding (not in plan): the plan's name `iv_var_h66` matches `HarRvIv`'s `f"iv_var_h{h}"` convention, so its h=66 wiring guard stopped firing (it would have read VIX3M if ever asked at h=66). No forecast moved (its domain refuses 66), but the guard is restored: `HarRvIv.fit` now also checks the horizon against its declared DOMAIN, with the same message.
+Assumptions made: `evaluate` appends nothing to the trial ledger (only `append_trials` writes; not called), so the in-process PHASE3_IV test adds no counted trial.
+Next: WS-A-S3.
+
