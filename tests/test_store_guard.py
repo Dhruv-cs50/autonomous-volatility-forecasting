@@ -266,6 +266,26 @@ def test_a_file_missing_as_of_in_a_mixed_scope_is_still_refused(
         load_panel("bars_daily", end=DEV_DAY, settings=synthetic_store.settings)
 
 
+@pytest.mark.parametrize("missing_first", [True, False], ids=["missing-first", "missing-last"])
+@pytest.mark.parametrize("column", ["symbol", "ts", "ingested_at"])
+def test_a_file_missing_another_mandatory_column_in_a_mixed_scope_is_refused(
+    synthetic_store, column: str, missing_first: bool
+) -> None:
+    """Union-by-name must not turn a corrupt file into rows with a null key column.
+
+    Before it, such a file failed the read in either order (a DuckDB schema error, or step 6);
+    a null in any mandatory column is now refused next to step 8, so it still does.
+    """
+    missing_day, intact_day = (
+        (DEV_DAY - DAY, DEV_DAY) if missing_first else (DEV_DAY, DEV_DAY - DAY)
+    )
+    synthetic_store.write("bars_daily", "SPY", [missing_day], drop_columns=(column,))
+    synthetic_store.write("bars_daily", "SPY", [intact_day])
+
+    with pytest.raises(SchemaError, match=f"1 row\\(s\\) with a null {column}"):
+        load_panel("bars_daily", end=DEV_DAY, settings=synthetic_store.settings)
+
+
 def test_null_as_of_raises_holdout_violation(synthetic_store) -> None:
     synthetic_store.write("bars_daily", "SPY", [DEV_DAY], as_of=lambda d: None)
 
