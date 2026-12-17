@@ -9,19 +9,19 @@ Master board ids F2-01..F2-04 map to WS-A-S1..S4.
 | WS-A-S1 | Plan task 1: VXN, RVX, VIX3M through ingest, curate, load | Implementer | S0 | done (2d5758f) |
 | WS-A-S2 | Plan task 2: four feature columns, out of agent vocabulary | Implementer | S1 | done (8b6a967) |
 | WS-A-S3 | Plan task 3: contestant `har_rv_iv_own`, cohorts | Implementer | S2 | done (19e0a1b) |
-| WS-A-S4 | Plan task 4: real data, byte identity, records | Manager | S3, Dhruv's download OK | blocked (Dhruv's yes to the Cboe fetch) |
-| WS-A-PR | Whole suite once, PR to main (not merged) | Manager | S4 | todo |
+| WS-A-S4 | Plan task 4: real data, byte identity, records | Manager | S3, Dhruv's download OK | done (7e43a44, cc2788f) |
+| WS-A-PR | Whole suite once, PR to main (not merged) | Manager | S4 | in progress (suite 3227 passed, 780 s) |
 
 Stories are serial: each consumes the previous one's constants.
 
 ## Checklist
 - [x] origin/main merged, suite green (3187 passed, 958 s)
-- [ ] Every plan task test-first, tests named in REPORTS.md
-- [ ] ruff check + format clean
-- [ ] Byte identity on real data
-- [ ] Whole suite green before PR
+- [x] Every plan task test-first, tests named in REPORTS.md
+- [x] ruff check + format clean
+- [x] Byte identity on real data
+- [x] Whole suite green before PR (3227 passed, 780 s, cc2788f)
 - [ ] PR open, not merged
 
 ## Risks and blockers
-- Worktree has no real data store (data/raw, curated, features empty). Task 4 needs one; see REPORTS.md.
-- Vendor fetch (Cboe) needs Dhruv's explicit yes before it runs.
+- Store: own dev-window clone of the master store, plus the three new series (see REPORTS.md).
+- Cboe fetch approved by Dhruv 2026-12-17 and done.

@@ -62,3 +62,21 @@ Assumptions made:
 Blockers or decisions needed: WS-A-S4 needs Dhruv's explicit yes to the Cboe fetch (asked in my chat). What would run: `python -m volab.ingest fetch --source cboe_vix` from cdn.cboe.com, which downloads only VXN, RVX, VIX3M full-history CSVs (VIX/VIX9D/VIX1D/VVIX already hold a December-2026 monthly slot in the committed archive, so they are skipped before any download), roughly 0.2 MB each. Then build-raw and curate with --source cboe_vix, features build, all in this worktree's own store.
 Next: S4 Step 1 snapshot (no network) now; the rest on Dhruv's yes.
 
+## REPORT WS-A | PROGRESS | sprint 1 | WS-A-S4 done (2026-12-17)
+
+Done: WS-A-S4 = plan task 4. Commits 7e43a44 (archived payloads), cc2788f (R250 + docs/matched-iv-sprint-board.md).
+Evidence:
+- Fetch, approved by Dhruv in chat 2026-12-17: `python -m volab.ingest fetch --source cboe_vix` -> VIX/VIX9D/VIX1D/VVIX "nothing new"; VXN, RVX, VIX3M archived (~50 KB gz each; from 2009-09-14/16/18). `build-raw --source cboe_vix`, `curate --source cboe_vix` (VXN 2389, RVX 2384, VIX3M 2389 partitions to 2025-12-31), `python -m volab.features build` (57 s).
+- Byte identity: snapshot at dev_end before the fetch, compare after the rebuild, `assert_frame_equal(check_exact=True)`: 19 tables (existing har_daily columns x3, targets h1/h5/h22/h66 x3, curated VIX/VIX9D/VIX1D/VVIX) -> 0 differences; har_daily's extra columns are exactly MATCHED_IV_COLUMNS.
+- Coverage from 2016: SPY and QQQ 2312/2312 on all four; IWM iv_own_h22 2307/2312 (5 RVX gap sessions, null), iv_h66 2312/2312. SPY iv_own_h22 == iv_h22 on every row.
+- Real-data leak checks: test_curate_truncation, test_load_truncation, test_vintage_rules, test_model_input_truncation, plus the two persisted-table byte tests (span fix, walkforward per-origin rows) -> 44 passed, 191 s; the new-series parametrizations add ~7.5 s.
+- `python -m volab.reveal check`: rc 9, "a completed reveal record is already committed at HEAD ... seal: LIFTED", byte-identical to the same command at the pre-change merge commit 1504eeb.
+- Whole suite at cc2788f: `3227 passed in 780.10s (0:13:00)`. Tree clean, data/holdout_access.jsonl unchanged.
+Files changed: data/vendor_payloads/cboe_vix/{VXN,RVX,VIX3M}/ (6 new files), docs/superpowers/phase5-decisions.md (R250), docs/matched-iv-sprint-board.md (new).
+Interface changes: none beyond S1-S3.
+Assumptions made / adaptations:
+- Plan step 6 expected `reveal check` to print "38 sealed looks"; written before PR #39's reveal. After it, check stops at gate 9. Same output before and after this work; 38 is pinned by test. Recorded in R250.
+- R250 unused on every ref before commit (`git grep` over `git for-each-ref`).
+- Plan step 7 "wait for CI on the pushed head": CI is the PR's; not polled.
+Next: PR to main.
+
