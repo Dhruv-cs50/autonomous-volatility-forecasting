@@ -54,11 +54,12 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
-import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from volab.jsonl import append_text
 
 SPRINT_LOG = Path("data") / "agent_sprints.jsonl"
 
@@ -119,19 +120,14 @@ def _json_default(value: object) -> str:
 # ``_append`` -- on the live daily path -- was then reported as naming one. That failed CI on
 # every run once Phase 4's guard and this module met on ``main`` (R213). Keep the names apart.
 def _append_event(path: Path, line: dict[str, Any]) -> None:
-    """Append one JSON line and get it onto the disk before returning.
+    """Append one JSON line through ``volab.jsonl.append_text`` (R235), which fsyncs it.
 
-    Serialised *before* the file is opened, so a value that cannot be written (a ``NaN``, a type
-    that is not JSON) raises with nothing appended rather than leaving half a line. ``flush`` then
-    ``fsync``: closing the handle would flush to the operating system, which survives this process
-    dying but not the machine dying, and the claim of this log is that its record predates the work.
+    Serialised *before* the file is touched, so a value that cannot be written (a ``NaN``, a type
+    that is not JSON) raises with nothing appended rather than leaving half a line. ``append_text``
+    flushes and fsyncs, and writes a newline first if the last line was torn, so this record is
+    not glued onto the fragment.
     """
-    text = json.dumps(line, allow_nan=False, default=_json_default) + "\n"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(text)
-        handle.flush()
-        os.fsync(handle.fileno())
+    append_text(path, json.dumps(line, allow_nan=False, default=_json_default) + "\n")
 
 
 def record_start(

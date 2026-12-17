@@ -33,7 +33,7 @@ writes nothing — see R79 for why its *uncorrected* figures must not be reporte
 |---|---|---|
 | `e1_plant.patch` | E1 in `src/volab/features/realized.py`, spelled so the AST scan cannot see it | — |
 | `reproduce_e1.py` | "passes Phase 1's method, caught by Phase 2's" — both suites and all three sweep tiers against the plant | minutes; more with `--exhaustive` |
-| `sweep_truncation.py` | the tier table: 0 of 79, 0 of 63, 0 of 2,245 clean; the planted counts | seconds; minutes with `--exhaustive` |
+| `sweep_truncation.py` | the tier table: 0 of 79, 0 of 63, 0 of 2,245 clean; the planted counts. **SPY only by default, and a clean run says nothing about the stages before the panel is loaded**; `--stage {curate,load,targets,views}` covers those, one stage at a time (see below) | seconds; minutes with `--exhaustive`; minutes to tens of minutes per `--stage` |
 | `score_leak_plants.py`, `leak_plants/*.patch` | the December 2026 planted-leak round in `docs/leak-plant-round.md`: 1 of 8 valid plants noticed, 7 missed, 2 void. It works only in a marked throwaway tree with the sealed rows removed. `build`, `baseline` and `plant NAME [--full]` all take `--tree DIR` | about 20 minutes per plant with `--full`; `baseline` about the same |
 | `measure_vintages.py` | **M1** — no curated key carries a second vintage, and the slice is what the store would hand over | seconds |
 | `measure_e1_power.py` | **M2** — E1's real detection power, 52 of 2,312, and the exact cutoffs it predicts | seconds |
@@ -53,7 +53,16 @@ uv run --locked python tools/sweep_truncation.py --tier synthetic
 uv run --locked python tools/sweep_truncation.py --tier real                # sampled, per-commit tier
 uv run --locked python tools/sweep_truncation.py --tier real --exhaustive   # the dev-window proof
 uv run --locked python tools/reproduce_e1.py --exhaustive
+uv run --locked python tools/sweep_truncation.py --stage curate   # also load, targets, views
 ```
+
+**`--stage` is the exhaustive form of the per-commit tests for the stages before the panel.** It
+runs `tests/test_curate_truncation.py`, `test_load_truncation.py`, `test_targets_truncation.py`
+or `test_model_input_truncation.py` through pytest with that stage's `VOLAB_*_EXHAUSTIVE`
+variable set, so every session of the dev window is a cutoff, then prints "N of M cutoffs
+identical" per series from the tally those tests record. `--stride N` keeps every N-th session
+(the awkward cutoffs stay) for a stage too slow to run whole; the header then says so. Run one
+stage at a time: each loads the real store.
 
 `--locked` matters, as everywhere in this project: `--frozen` installs from the lock without
 comparing it against `pyproject.toml`, and a bare `uv run` re-locks silently.

@@ -145,6 +145,13 @@ a holiday eve, the session before a long gap, the last session before `dev_end` 
 from the exchange calendar and asserted to be what it claims. `VOLAB_PIT_EXHAUSTIVE=1` runs the
 real sweep over every cutoff instead: **0 of 2,245 disagree**, in 6m00s.
 
+**That sweep is SPY only by default** (`tools/sweep_truncation.py --symbol` picks another), **and a
+clean sweep says nothing about the stages before the panel is loaded.** It truncates the panel
+after curation and loading have finished with it, so a leak in curation, in the loaders, in the
+target build or in what `load_for` hands a model is outside its reach. Those stages have their own
+truncation tests, and `python tools/sweep_truncation.py --stage {curate,load,targets,views}` runs
+each over every session of the dev window and prints "N of M cutoffs identical" per series.
+
 Cross-call state is a separate class, and truncation equivalence cannot see it in one process: a
 memoised full-sample statistic filled on the full-panel build is reused by the truncated build,
 so the two agree by sharing an answer. `tests/test_process_isolation.py` closes it by running

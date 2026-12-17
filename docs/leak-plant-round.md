@@ -150,3 +150,119 @@ The causes below are read from the code and the plants. They were not isolated b
   contains one. `store.py`, the seal and the reveal were not tested by this round.
 
 No fix for a miss is part of this round.
+
+## Confirmation of the fixes (December 2026): not a detection rate
+
+Run on 2026-12-14 at `1671152`. **This confirms that each new leak check fails with the plant it was
+built for. It is not a detection rate**: the checks were designed after seeing these plants, so
+failing with them is the least they must do.
+
+Commands, in a throwaway tree built by the tool (R239):
+
+```
+.venv/bin/python tools/score_leak_plants.py build    --tree DIR/tree
+.venv/bin/python tools/score_leak_plants.py baseline --tree DIR/tree
+.venv/bin/python tools/score_leak_plants.py plant <witness> --tree DIR/tree --tests <files>
+```
+
+The clean tree passed all 3,191 tests (baseline 13 min 50 s). `build` reported 5,222 of 56,524
+curated and feature partitions differing from the real store, where the first round reported 0.
+That was not investigated; the real store now holds data past `dev_end`. Each plant was rebuilt from
+its declared stage (rule 2) and restored afterwards. The tool prints failing test names, not
+assertion lines, so the table gives the test.
+
+| Check | Witness | Rebuilt from, partitions changed | Result | Failing tests |
+|---|---|---|---|---|
+| LG-1.1 curate | `blind1` | not run | **not confirmed**: the plant would not apply | `patch` rejected 1 of 3 hunks of `blind1.patch` against `src/volab/ingest/curate.py`, which R236 changed after the plant was written |
+| LG-1.2 load | `blind2` | features: 57 `har_daily` | fails | 6: `test_load_exogenous_at_t_equals_the_dev_end_read_up_to_t` (BAA10Y, DGS10, T10Y2Y), `test_load_curated_panel_at_t_equals_the_dev_end_read_up_to_t` (SPY, QQQ, IWM) |
+| LG-1.3 targets | `blind3` | features: h5 30, h22 132, h66 396 | fails | 16, in `test_targets_truncation.py`: `test_build_targets_at_t_equals_the_full_build_up_to_t` (3), `test_each_target_is_the_next_h_bars_counted_from_the_bars` (9), `test_a_target_spanning_a_one_off_closure_lands_on_the_bar_after_it` (4) |
+| LG-1.4 isolation | `author1` | features: 4,200 `har_daily` | fails | 3 in `test_process_isolation.py`, among them `test_truncation_equivalence_holds_across_process_boundaries` and `test_process_isolation_catches_the_memoised_statistic_that_escapes_in_process` |
+| LG-1.5 model inputs | `author4` | none; `garch11_skewt` differs at 27 of 123 origins | fails | 3: `test_the_views_at_t_equal_the_views_from_a_run_whose_dev_end_is_t` (SPY, QQQ, IWM) |
+| LG-1.5 model inputs | `blind4` | none; `har_levels` and `har_semilog` differ at 123 of 123 | fails | the same 3 |
+| LG-2.1 scoring | `blind4` | as above; 23 scored outcomes differ | fails | 4: `test_every_scored_outcome_is_the_persisted_target_exactly` (h 1, 5, 22, 66) |
+| LG-2.1 scoring | `blind5` | none; loss-series origins 123 to 106 | fails | 8: `test_every_loss_series_scores_exactly_the_comparable_origins_on_real_outcomes` (4) and `test_scaling_typical_outcomes_up_leaves_the_scored_origins_unchanged` (4) |
+| LG-2.2 date lint | `author5` | none; `har_levels` differs at 29 of 123 | fails | `test_no_date_literals_in_model_walkforward_or_scoring_code` |
+
+All eight witness-check rows that could be applied fail the check built for them (seven distinct plants; LG-1.1 is the exception above). The variants
+(F1-05c) are not scored here. The exhaustive SPY sweep, which the tool also runs for `blind2` and
+`author1`, again found 0 of 2,245 cutoffs disagreeing.
+
+## Blind variants (F1-05c, December 2026)
+
+Seven variants, one per check, written by an author who had not opened `tests/`, `tools/` or
+`docs/` (`tools/leak_plants/variant_*.patch`, mechanisms in `tools/leak_plants/VARIANTS.md`,
+committed at `46dde6a`). Seven plants is a small sample, not a detection rate. Unlike the
+confirmation above, these plants were not seen when the checks were designed, so a miss here
+is a real gap.
+
+Each was run with
+`.venv/bin/python tools/score_leak_plants.py plant <name> --tree <clone> --tests <own check>`
+from the repo at `46dde6a`, in a throwaway clone built as R239 describes. **Provenance:** the
+clone and the tool's log were lost when `/private/tmp` was cleared before this section was
+written. The numbers below come from the auditor's report of output it saw; anything it did not
+see is marked unknown.
+
+| Variant | Own check | Result | Liveness the tool printed |
+|---|---|---|---|
+| `variant_curate` (stands in for the stale `blind1`) | LG-1.1 `test_curate_truncation.py` | caught: 4 failed, `test_curation_at_t_equals_curation_at_dev_end_up_to_t` for VIX, VIX9D, VIX1D, VVIX | `curated/vix_family` 4,236 and `features/har_daily` 5,472 partitions changed |
+| `variant_load` | LG-1.2 `test_load_truncation.py` | caught: 4 failed, `[T10Y2Y]` exogenous read, and the curated panel for SPY, QQQ, IWM | `har_daily` 5,922 partitions changed |
+| `variant_targets` | LG-1.3 `test_targets_truncation.py` | caught: 17 failed across four tests | unknown |
+| `variant_isolation` | LG-1.4 `test_process_isolation.py` | **missed**: 30 passed | `garch11_skewt` forecast differs at 122 of 123 origins |
+| `variant_model_inputs` | LG-1.5 `test_model_input_truncation.py` | **void**: the tool's live probe crashed (`JSONDecodeError: Extra data`) before any test ran | none |
+| `variant_scoring` | LG-2.1 `test_scoring_accounting.py` | **missed**: 12 passed | **none in the probe**: forecasts, outcomes and loss-series origins unchanged (123 to 123), so liveness on the probe's window is not shown |
+| `variant_date_literal` | LG-2.2 `test_no_date_literals.py` | **missed**: 2 passed | `har_levels` and `har_semilog` differ at 123 of 123 origins |
+
+Whether any other LG check caught the three misses is **unknown**: those reruns were lost too.
+
+**What the misses show:**
+- **LG-2.2 (date lint).** The lint flags a call only when every argument is an `ast.Constant`
+  (`tests/test_no_date_literals.py:45`). The variant writes `dt.date(*_FIRST_TRUSTED)` with
+  `_FIRST_TRUSTED = (2017, 1, 3)`, so the argument is an `ast.Starred` and passes. This is a
+  real, narrow gap.
+- **LG-1.4 (isolation).** The variant persists GARCH warm-starts in a file in the system temp
+  directory, outside the repository and the storage root, so a second run starts early origins
+  from the first run's later parameters. No test in the file runs twice and compares. This is
+  the on-disk-state limit LG-1.4 already records, and now it has a working example.
+- **LG-2.1 (scoring).** The variant drops origins whose outcome is above the full-sample 99.5th
+  percentile, and shrinks `requested` along with them, so the accounting still balances. The
+  tool's probe window showed no change, so this miss is unconfirmed until liveness is shown on
+  the data the check reads.
+
+## Follow-up (F1-05d, December 2026)
+
+Dhruv chose the recommended follow-up set on 2026-12-17. Two checks were changed, the tool's
+probe was fixed, and every F1-05c miss was rerun in a fresh clone built from `0bd958d`
+(baseline: 3,196 passed in 13m13s). Logs:
+`/Users/dhruvshah/dev/Autonomous Volotility Forcasting/leak-plant-run/run.log` and `run2.log`,
+outside git.
+
+**Changes.**
+- LG-2.2 (`19f4139`): a constant is now a literal, a tuple of literals, or a name the same
+  module binds to one, passed directly or star-unpacked. A constant imported from another
+  module still passes (recorded as a `shortcut:` in the test).
+- LG-2.1 (`8ada6ed`): check 4, `scoreable_origins` equals every calendar session in the window
+  whose target is persisted, read through `store.load_panel`. Checks 1 to 3 choose their own
+  origins, so none of them ran the function the variant changed.
+- Tool (`0bd958d`): the probe writes its JSON to a file instead of stdout, prints any stray
+  stdout, and reports `scoreable_origins`. The original `Extra data` crash did not recur and
+  nothing stray reached stdout, so its source is still unknown.
+
+**Reruns**, each with `--tests` set to all seven LG files, then wider where LG missed:
+
+| Variant | All seven LG checks | Wider run | Liveness |
+|---|---|---|---|
+| `variant_scoring` | **caught**: 4 failed, LG-2.1 check 4 at h=1, 5, 22, 66 | not needed | scoreable origins 1,507 to 1,495 |
+| `variant_date_literal` | **caught**: 1 failed, LG-2.2 | not needed | `har_levels`, `har_semilog` at 123 of 123 |
+| `variant_model_inputs` | **missed**: 107 passed | caught by `tests/test_recalibrated.py`, 5 failed, including `test_the_calibration_sample_never_contains_a_target_that_completed_after_the_origin[1]` | the probe's four models never read `target_as_of`, so it shows none |
+| `variant_isolation` | **missed**: 107 passed | whole suite: 23 failed, all in `tests/test_garch.py`, including `test_the_same_view_forecasts_the_same_number_twice` | `garch11_skewt` at 122 of 123; loss-series origins 123 to 24 |
+
+**What is left.**
+- `variant_model_inputs` mislabels `target_as_of` the same way in a run at `t` and a run at
+  `dev_end`, so LG-1.5's truncation comparison cannot see it. The recalibration tests, which
+  check the label against the origin, do. The leak class is guarded, outside the LG set.
+- `variant_isolation` is LG-1.4's recorded fit-time limit (`docs/leak-gap-checks-design.md`):
+  the hook wraps feature builds only. The suite noticed it through GARCH's determinism test,
+  which a state file that left repeat fits in one process unchanged would also pass. Closing it
+  is a separate, unscheduled story.
+- Result of the blind round after follow-up: of seven variants, five are caught by their own
+  check, and all seven by the whole suite. Seven plants is still not a detection rate.

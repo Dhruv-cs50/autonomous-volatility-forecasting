@@ -100,6 +100,15 @@ stages it must cover:
        `pyarrow.parquet.write_table` and `shelve`/`dbm`.
      - The synthetic panel has no late-starting series. So a cache that only fills values for
        sessions before a series begins changes no value there, and only the hook can catch it.
+     - The hook wraps feature builds only. A model fit runs in no hooked child, so state a fit
+       writes to disk and the next run reads back is not caught. F1-05c's `variant_isolation`
+       is a working example: GARCH warm starts kept in a temp-directory JSON file moved
+       `garch11_skewt` at 122 of 123 probe origins and passed all seven LG checks. The whole
+       suite noticed it, but outside LG: 23 failures in `tests/test_garch.py`, the honest catch
+       among them `test_the_same_view_forecasts_the_same_number_twice` (F1-05d). A state file
+       that left in-process repeat fits unchanged would pass that too. Closing it means running
+       each contestant's fit in a hooked child, after measuring which writes the fitting
+       libraries make legitimately. That is a story of its own, not yet scheduled.
 
 **Choosing cutoffs.** Most checks sample their cutoffs, so every check also includes "awkward"
 cutoffs picked by general rules:
@@ -140,6 +149,10 @@ are cheap, so they should run on every cutoff if the measured cost allows.
   scoring code, with its own short allow-list. **This is a lint against hard-coded dates, not a
   leak test.** A hindsight choice written any other way, such as a tuned threshold, stays uncaught,
   and the write-up must say so. It does not touch the holdout ratchet's `ALLOWED`.
+  *As built (LG-2.2):* `tests/test_no_date_literals.py` scans every `.py` under `models`,
+  `walkforward`, `evaluators` and `compare`. Its own allow-list holds three entries, the CLI
+  `dt.date(2021, 1, 4)` default first origin in each `__main__.py`; a second test fails if an entry
+  goes stale. About 0.3 s.
 
 ## Not every commit
 
@@ -149,6 +162,15 @@ are cheap, so they should run on every cutoff if the measured cost allows.
   `--exhaustive` does. *As built (LG-1.1):* the curate tier is a test switched on by an
   environment variable (`VOLAB_CURATE_EXHAUSTIVE=1`), following `VOLAB_PIT_EXHAUSTIVE`'s house
   style. LG-3.1 decides whether `--stage curate` wraps it.
+  *As built (LG-3.1):* it does, and so for every stage. `--stage` sets the stage's env variable
+  (`VOLAB_{CURATE,LOAD,TARGETS,VIEWS}_EXHAUSTIVE`, the last three added to match the first) and
+  runs the stage's own test functions through `pytest.main`, so the comparison code is the test's
+  and the run is under conftest's holdout police. Calling the helpers directly was rejected: they
+  hang off pytest fixtures (`served`, the monkeypatched `load_panel`). Each test appends
+  `(label, compared, disagreements)` to `cutoff_rules.TALLY` before it asserts, and the tool
+  prints "N of M cutoffs identical" from that. `cutoff_rules.choose(exhaustive=True)` replaces the
+  strided sample with every session; `VOLAB_SWEEP_STRIDE` (`--stride N`) thins it. Targets and
+  views count (cutoff, horizon) pairs. The per-commit settings are unchanged.
 - The README is corrected on two points:
   - the sweep's default is SPY only;
   - a clean sweep says nothing about the stages before the panel is loaded.

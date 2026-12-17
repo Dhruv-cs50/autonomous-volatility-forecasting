@@ -1721,6 +1721,83 @@ and `agent/memory.py` (sprint state, not a ledger). Neither is counted or audite
 touched: only how `_append_audit`'s line reaches the file changed, not what it says or when it is
 written.
 
+## R238 — `sweep_truncation.py --stage` runs each pre-panel truncation test over every session and prints a count
+
+The panel sweep starts after curation, loading and target building, so a clean sweep says nothing
+about them (the December round's `blind1` to `blind4`). `--stage {curate,load,targets,views}` now
+runs that stage's per-commit test (`test_curate_truncation`, `test_load_truncation`,
+`test_targets_truncation`, `test_model_input_truncation`) through pytest with its
+`VOLAB_*_EXHAUSTIVE` variable set, so every dev-window session is a cutoff, and prints "N of M
+cutoffs identical" per series from `cutoff_rules.TALLY`, which each test fills before asserting. No
+comparison is copied; per-commit settings and `--tier`/`--exhaustive`/`--plant` are unchanged.
+`--stride N` thins the exhaustive set.
+
+Counts (SPY, QQQ, IWM; the exogenous series are listed in the output; 8 GB Mac, one stage at a
+time), **no disagreement in any**:
+
+| Stage | Setting | Count | Wall time |
+|---|---|---|---|
+| curate | every session | 10 series, 2,312 to 2,389 cutoffs each (VIX1D 912), all identical | 5m52s |
+| load | exogenous every 2nd session; panel is the union of every source's cutoffs, so all 2,312 | 471 to 1,246 per exogenous series; 2,312 of 2,312 for each panel | 7m20s |
+| targets | every session | 9,293 / 9,297 / 9,301 (cutoff, horizon) pairs, all identical | 10m54s |
+| views | **stride 100**, not exhaustive | 100 of 100 (horizon, origin) pairs per symbol | 5m10s |
+
+`views` is about 1 s per pair (a `load_for` per run, one isolated child), so every session is hours
+and was not run; the figure is a stride, not a proof of the whole window.
+
+**Blind spots it does not close.** It checks `as_of`-truncation of these stages on SPY, QQQ and IWM
+and nothing else: scoring (LG-2.1), hard-coded dates (LG-2.2, a lint) and on-disk state seeded by an
+earlier process (LG-1.4's recorded limit) are other checks. The load panel's stride does not thin
+the union. Disagreement counts are per kind, so a cutoff in two kinds can count twice; with zero
+disagreements this does not matter. The 10m54s targets run slightly exceeded the 10 minute budget
+the story set.
+
+## R239 — The leak-plant tool's throwaway clone drops the holdout audit log, now tracked, before its safety check
+
+**The user's ruling, 2026-12-15.** Asked: "Allow this change to the tool? The throwaway clone would
+delete data/holdout_access.jsonl before its safety check; the post-dev_end rows are still stripped
+and checked." Answered: "Allow, run F1-05b and c". Before taking the number, `git grep` for R239
+across every local and remote ref found no use.
+
+**Why.** `tools/score_leak_plants.py` was written while the holdout was sealed. Its `require_safe`
+refuses any tree holding `data/holdout_access.jsonl`, because a log there then meant sealed reads
+had happened in that tree. Since the 2026-12-14 reveal the log has been tracked on `main` (`fed9bca`),
+so every clone carried it. `build` then refused before LG-3.2's witness re-scoring could start. The
+log records which reads happened; it holds no market data.
+
+**The change.**
+- `build` now runs `git rm` on the log in the throwaway clone, in the same throwaway commit that strips
+  every payload row past `dev_end`.
+- `require_safe` is **unchanged**:
+  - a tree that still holds the log is still refused;
+  - a partition past `dev_end` is still refused;
+  - the in-interpreter check still runs before each plant and after each rebuild.
+- `plant` gains `--tests <files...>`, which runs those files instead of `TARGETED`. That way the LG
+  checks, which postdate `TARGETED`, run under each witness with a command that reproduces the
+  result. `TARGETED` and its default are unchanged.
+
+The change was made by the manager, who received the ruling directly. The auditor declined to act on
+a relayed approval, which is the behaviour the project asks of subagents.
+
+## R240 — F1-05d: the blind-variant misses get two check fixes, a probe fix and a recorded limit
+
+Dhruv chose "Recommended set" for the F1-05c follow-up on 2026-12-17. Before taking the number,
+`git grep` for R240 across every local and remote ref found no use; R240-R249 are the master
+session's range for this push (`docs/finish-sprint-board.md`).
+
+- **LG-2.2 widened, not replaced.** Names bound to constants in the same module and star-unpacked
+  tuples now count as constants. Cross-module constants are left as a `shortcut:`: no plant or
+  review has shown that shape.
+- **LG-2.1 gains check 4** on `scoreable_origins`, rather than moving checks 1 to 3 onto it, because
+  those checks deliberately pick extreme and typical origins; check 4 covers selection itself.
+- **LG-1.4's fit-time gap is recorded, not closed.** Running every contestant's fit under the write
+  hook needs a measurement of which writes the fitting libraries make legitimately. That is a story
+  of its own; the whole suite already notices the F1-05c example through `test_garch.py`.
+- **`variant_model_inputs` gets no new LG check.** `test_recalibrated.py` already catches it, and a
+  label shifted identically in both runs is outside what a truncation comparison can see.
+
+Results and commits: `docs/leak-plant-round.md`, "Follow-up (F1-05d)".
+
 ## R250 — matched implied-vol indices (VXN, RVX, VIX3M) are added as exploratory columns and one exploratory contestant
 
 Built from `docs/superpowers/plans/2026-12-05-matched-implied-vol-indices.md`. The design offered

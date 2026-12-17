@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import os
 from pathlib import Path
 from typing import Any
 
@@ -122,9 +123,9 @@ def test_the_start_line_is_fsynced_and_not_merely_written(
     green if the ``flush``/``fsync`` pair were deleted. Durability past a power cut is not tested.
     """
     synced: list[int] = []
-    real_fsync = sprintlog.os.fsync
+    real_fsync = os.fsync
     monkeypatch.setattr(
-        sprintlog.os,
+        os,
         "fsync",
         lambda descriptor: (synced.append(descriptor), real_fsync(descriptor))[1],
     )
@@ -160,6 +161,18 @@ def test_a_torn_final_line_is_skipped_and_the_preceding_lines_still_read(tmp_pat
 
     assert [event["kind"] for event in seen] == ["start", "report"]
     assert sprint_ids(path) == ("s1",)
+
+
+def test_a_record_after_a_torn_final_line_lands_on_its_own_line(tmp_path: Path) -> None:
+    """R235: the append goes through ``append_text``, so it is not glued onto the fragment."""
+    path = sprint_log_path(tmp_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('{"kind": "report", "sprint_id": "s1", "te', encoding="utf-8")  # no newline
+
+    record_event(path, sprint_id="s1", kind="report", text="after")
+
+    assert path.read_text(encoding="utf-8").splitlines()[-1].startswith('{"kind": "report"')
+    assert [event["text"] for event in events(path, "s1")] == ["after"]
 
 
 def test_a_non_object_line_is_skipped_like_a_torn_one(tmp_path: Path) -> None:

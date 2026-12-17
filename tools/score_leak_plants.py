@@ -61,6 +61,14 @@ REBUILD_FROM: dict[str, str | None] = {
     "blind3": "features",
     "blind4": None,
     "blind5": None,
+    # F1-05c: written by an author who had not read the checks (docs/leak-plant-round.md).
+    "variant_curate": "curated",
+    "variant_load": "features",
+    "variant_targets": "features",
+    "variant_isolation": None,
+    "variant_model_inputs": None,
+    "variant_scoring": None,
+    "variant_date_literal": None,
 }
 # Plants that change the feature table, which is what the exhaustive sweep compares.
 SWEPT = ("author1", "author2", "blind1", "blind2")
@@ -99,7 +107,7 @@ _REBUILD = {
 # Evaluation on SPY at h=1: every fifth session of 2020-2021, plus every session before a move
 # beyond 3%. One GARCH contestant, because only it reads the return series.
 _PROBE = """
-import datetime as dt, json
+import datetime as dt, json, sys
 from volab.compare.cohorts import SHOOTOUT
 from volab.compare.series import loss_series
 from volab.config import load_settings
@@ -115,10 +123,12 @@ eve = [d for d, n in zip(days, days[1:]) if abs(returns[n]) > 0.03]
 origins = sorted(set(days[::5]) | set(eve))
 cohort = Cohort("leak-plant-probe", SHOOTOUT.models[:4])
 done = wf.evaluate(panel, targets, origins, symbol="SPY", horizon=1, calendar=cal, cohort=cohort)
-print(json.dumps({
+# To a file, not stdout: native optimiser output flushed at exit once broke the parse (F1-05c).
+open(sys.argv[1], "w").write(json.dumps({
     "forecasts": {str(r.origin): r.forecasts for r in done.results},
     "realized": {str(r.origin): r.realized for r in done.results},
     "scored": len(loss_series(done, "mse", cohort=cohort.name).origins),
+    "selectable": len(wf.scoreable_origins(s, targets, first=first, last=s.splits.dev_end)),
 }))
 """
 
@@ -154,6 +164,14 @@ def run(tree: Path, *command: str, check: bool = True) -> str:
 
 def python(tree: Path, *arguments: str, check: bool = True) -> str:
     return run(tree, str(tree / ".venv" / "bin" / "python"), *arguments, check=check)
+
+
+def probe(tree: Path) -> dict:
+    out = tree.parent / "probe-run.json"
+    stray = python(tree, "-c", _PROBE, str(out)).strip()
+    if stray:
+        print("probe stdout, ignored:", " | ".join(stray.splitlines()[:5]))
+    return json.loads(out.read_text())
 
 
 def require_throwaway(tree: Path) -> None:
@@ -272,6 +290,10 @@ def build(tree: Path) -> None:
     run(tree, "git", "remote", "remove", "origin")
     (tree / MARKER).touch()
     removed = sum(prune_payload(p) for p in sorted(tree.glob("data/vendor_payloads/*/*/*.gz")))
+    # R239: the audit log is tracked since the 2026-12-14 reveal. It records reads, holds no market
+    # data, and require_safe still refuses any tree that keeps it, so the clone drops it here.
+    if (tree / "data" / "holdout_access.jsonl").exists():
+        run(tree, "git", "rm", "-q", "data/holdout_access.jsonl")
     run(tree, "git", "add", "-A", "data/vendor_payloads", MARKER)
     identity = ("-c", "user.name=throwaway", "-c", "user.email=throwaway@example.invalid")
     run(tree, "git", *identity, "commit", "-qm", "throwaway: sealed rows removed")
@@ -293,7 +315,7 @@ def build(tree: Path) -> None:
 
 def baseline(tree: Path) -> None:
     restore(tree)
-    (tree.parent / "probe.json").write_text(python(tree, "-c", _PROBE))
+    (tree.parent / "probe.json").write_text(json.dumps(probe(tree)))
     failing, summary = pytest(tree, ())
     heading("BASELINE, NO PLANT, WHOLE SUITE")
     print(summary)
@@ -302,7 +324,7 @@ def baseline(tree: Path) -> None:
     (tree.parent / "baseline.json").write_text(json.dumps(failing))
 
 
-def plant(tree: Path, name: str, *, full: bool) -> None:
+def plant(tree: Path, name: str, *, full: bool, tests: Sequence[str] = ()) -> None:
     ignored = set(json.loads((tree.parent / "baseline.json").read_text()))
     restore(tree)
     patch = PLANT_DIR / f"{name}.patch"
@@ -312,7 +334,7 @@ def plant(tree: Path, name: str, *, full: bool) -> None:
     stage = REBUILD_FROM[name]
     if stage is None:
         clean = json.loads((tree.parent / "probe.json").read_text())
-        planted = json.loads(python(tree, "-c", _PROBE))
+        planted = probe(tree)
         for model in next(iter(clean["forecasts"].values())):
             moved = sum(
                 planted["forecasts"].get(day, {}).get(model) != values[model]
@@ -324,11 +346,12 @@ def plant(tree: Path, name: str, *, full: bool) -> None:
         )
         print(f"live: scored outcome differs at {outcomes}")
         print(f"live: origins in the loss series {clean['scored']} -> {planted['scored']}")
+        print(f"live: scoreable origins {clean['selectable']} -> {planted['selectable']}")
     else:
         rebuild(tree, stage)
         moved_by_dataset = dict(sorted(changed_partitions(tree).items()))
         print(f"live: rebuilt from {stage}; partitions changed: {moved_by_dataset}")
-    failing, summary = pytest(tree, () if full else TARGETED)
+    failing, summary = pytest(tree, () if full else (tuple(tests) or TARGETED))
     caught = [test for test in failing if test not in ignored]
     print(f"{'whole suite' if full else 'targeted files'}: {summary}; noticed by {len(caught)}")
     for test in caught:
@@ -346,6 +369,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("name", nargs="?", choices=tuple(REBUILD_FROM))
     parser.add_argument("--tree", type=Path, required=True)
     parser.add_argument("--full", action="store_true", help="the whole suite, not TARGETED")
+    parser.add_argument(
+        "--tests", nargs="+", default=(), help="these test files instead of TARGETED (R239)"
+    )
     arguments = parser.parse_args(argv)
     tree = arguments.tree.resolve()
     if arguments.command == "build":
@@ -357,7 +383,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     elif arguments.name is None:
         parser.error("plant needs a name")
     else:
-        plant(tree, arguments.name, full=arguments.full)
+        plant(tree, arguments.name, full=arguments.full, tests=arguments.tests)
     return 0
 
 
