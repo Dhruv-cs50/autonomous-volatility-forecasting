@@ -44,7 +44,7 @@ Design: `docs/superpowers/specs/2026-12-15-option-implied-variance-b1-design.md`
 
 | id | story | role | depends on | state |
 |---|---|---|---|---|
-| F4-00 | Write B1's implementation plan | manager | design approved | done: `docs/superpowers/plans/2026-12-15-option-implied-variance-b1.md`; awaiting Dhruv's review |
+| F4-00 | Write B1's implementation plan | manager | design approved | done: `docs/superpowers/plans/2026-12-15-option-implied-variance-b1.md`; approved by Dhruv 2026-12-17 ("Plan looks right") |
 | F4-01 | Plan task 1 (B1-1): clone the mirror, manifest, coverage report. **Hard stop for Dhruv's h=1 decision** | implementer | F2 merged | todo |
 | F4-02 | Plan task 2: the MFIV calculation on synthetic chains | implementer | F4-01 decided | todo |
 | F4-03 | Plan task 3: derive, keep out of git, ingest (with `DTB3`) | implementer | F4-02 | todo |
