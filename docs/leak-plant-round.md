@@ -186,3 +186,44 @@ assertion lines, so the table gives the test.
 All eight witness-check rows that could be applied fail the check built for them (seven distinct plants; LG-1.1 is the exception above). The variants
 (F1-05c) are not scored here. The exhaustive SPY sweep, which the tool also runs for `blind2` and
 `author1`, again found 0 of 2,245 cutoffs disagreeing.
+
+## Blind variants (F1-05c, December 2026)
+
+Seven variants, one per check, written by an author who had not opened `tests/`, `tools/` or
+`docs/` (`tools/leak_plants/variant_*.patch`, mechanisms in `tools/leak_plants/VARIANTS.md`,
+committed at `46dde6a`). Seven plants is a small sample, not a detection rate. Unlike the
+confirmation above, these plants were not seen when the checks were designed, so a miss here
+is a real gap.
+
+Each was run with
+`.venv/bin/python tools/score_leak_plants.py plant <name> --tree <clone> --tests <own check>`
+from the repo at `46dde6a`, in a throwaway clone built as R239 describes. **Provenance:** the
+clone and the tool's log were lost when `/private/tmp` was cleared before this section was
+written. The numbers below come from the auditor's report of output it saw; anything it did not
+see is marked unknown.
+
+| Variant | Own check | Result | Liveness the tool printed |
+|---|---|---|---|
+| `variant_curate` (stands in for the stale `blind1`) | LG-1.1 `test_curate_truncation.py` | caught: 4 failed, `test_curation_at_t_equals_curation_at_dev_end_up_to_t` for VIX, VIX9D, VIX1D, VVIX | `curated/vix_family` 4,236 and `features/har_daily` 5,472 partitions changed |
+| `variant_load` | LG-1.2 `test_load_truncation.py` | caught: 4 failed, `[T10Y2Y]` exogenous read, and the curated panel for SPY, QQQ, IWM | `har_daily` 5,922 partitions changed |
+| `variant_targets` | LG-1.3 `test_targets_truncation.py` | caught: 17 failed across four tests | unknown |
+| `variant_isolation` | LG-1.4 `test_process_isolation.py` | **missed**: 30 passed | `garch11_skewt` forecast differs at 122 of 123 origins |
+| `variant_model_inputs` | LG-1.5 `test_model_input_truncation.py` | **void**: the tool's live probe crashed (`JSONDecodeError: Extra data`) before any test ran | none |
+| `variant_scoring` | LG-2.1 `test_scoring_accounting.py` | **missed**: 12 passed | **none in the probe**: forecasts, outcomes and loss-series origins unchanged (123 to 123), so liveness on the probe's window is not shown |
+| `variant_date_literal` | LG-2.2 `test_no_date_literals.py` | **missed**: 2 passed | `har_levels` and `har_semilog` differ at 123 of 123 origins |
+
+Whether any other LG check caught the three misses is **unknown**: those reruns were lost too.
+
+**What the misses show:**
+- **LG-2.2 (date lint).** The lint flags a call only when every argument is an `ast.Constant`
+  (`tests/test_no_date_literals.py:45`). The variant writes `dt.date(*_FIRST_TRUSTED)` with
+  `_FIRST_TRUSTED = (2017, 1, 3)`, so the argument is an `ast.Starred` and passes. This is a
+  real, narrow gap.
+- **LG-1.4 (isolation).** The variant persists GARCH warm-starts in a file in the system temp
+  directory, outside the repository and the storage root, so a second run starts early origins
+  from the first run's later parameters. No test in the file runs twice and compares. This is
+  the on-disk-state limit LG-1.4 already records, and now it has a working example.
+- **LG-2.1 (scoring).** The variant drops origins whose outcome is above the full-sample 99.5th
+  percentile, and shrinks `requested` along with them, so the accounting still balances. The
+  tool's probe window showed no change, so this miss is unconfirmed until liveness is shown on
+  the data the check reads.
