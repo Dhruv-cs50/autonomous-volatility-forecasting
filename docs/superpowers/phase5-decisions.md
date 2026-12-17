@@ -1776,3 +1776,14 @@ the archive.
 
 **No evaluation was run.** No `volab.compare run`, walk-forward CLI run or agent sprint: nothing
 was added to any counted ledger. Whether to run the `matched-iv` cohorts is Dhruv's decision.
+
+**Open before merge: a store holding both `har_daily` schemas cannot be read.** `store._scan` reads
+without `union_by_name` and `load_panel` does not prune partitions on `end`. Measured in a scratch
+store with two dev-window SPY partitions: when the later file lacks the four columns, `load_panel`
+raises `schema mismatch in glob` at any `end` and for any `columns`; when the earlier one lacks
+them, the four columns are silently dropped. A store with reveal-written `har_daily` partitions
+past `dev_end` (the master store holds 209 per symbol) reaches the first case as soon as `features
+build` rewrites its dev partitions. CI rebuilds only to `dev_end` and this build's store was cloned
+without post-`dev_end` partitions, so neither saw it. The fix is outside this build's paths
+(`union_by_name` in `store._scan`, or rebuilding the holdout partitions) and is left to Dhruv;
+until then, do not run `features build` in a store that holds old-schema holdout partitions.
