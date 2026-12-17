@@ -172,9 +172,15 @@ def _scan_connection() -> duckdb.DuckDBPyConnection:
 
 
 def _scan(patterns: list[str]) -> pd.DataFrame:
-    """Read every row under ``patterns``, with the Hive ``date`` partition value attached."""
+    """Read every row under ``patterns``, with the Hive ``date`` partition value attached.
+
+    By name, so a scope whose files predate a column added to their dataset reads that column as
+    null for their rows, instead of raising or dropping it from every row by file order (R241).
+    Step 5 reads every partition whatever ``end`` is, so old and new files always meet here. A
+    file missing ``as_of`` reads it as null too, which step 8 refuses.
+    """
     relation = _scan_connection().sql(
-        "SELECT * FROM read_parquet($patterns, hive_partitioning := true)",
+        "SELECT * FROM read_parquet($patterns, hive_partitioning := true, union_by_name := true)",
         params={"patterns": patterns},
     )
     return relation.df()
