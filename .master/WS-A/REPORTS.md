@@ -99,3 +99,8 @@ Done: Auto-fix reported a merge conflict after PR #41 landed on main (4351a0a). 
 Evidence: tests for every file touched on both sides (curate/load/targets/model-input truncation, truncation_equivalence, scoring_accounting, no_date_literals, agent_sprintlog, the three matched-iv files) -> 149 passed in 255 s; ruff check/format clean. Whole suite not rerun after this merge (last whole run: 3227 passed at cc2788f).
 Next: idle; the open decisions from the DONE report stand.
 
+## Note WS-A | decisions received from master (2026-12-17)
+
+Master relayed Dhruv's choices: (1) hazard -> "union_by_name, own PR (Recommended)", made by WS-D; WS-A does not touch store.py. (2) #43 -> "Yes, after the store fix (Recommended)"; 18ce7c7 accepted as is. (3) matched-iv -> "Run after #43 merges"; not run yet. On master's word that #43 merged: merge origin/main, send the exact evaluation commands to master first, then run in the dev-only store, commit ledger lines, open a separate "Record ..." PR.
+State: agent/matched-iv even with origin/main (4351a0a). Idle.
+
