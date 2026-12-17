@@ -797,6 +797,18 @@ def test_every_audit_append_is_fsynced(tmp_path: Path, monkeypatch: pytest.Monke
     assert len(synced) == 1
 
 
+def test_a_look_appended_after_a_torn_audit_line_is_still_counted(tmp_path: Path) -> None:
+    """R235: a killed writer's fragment must not swallow the next look, or the tally undercounts."""
+    settings = Settings(
+        universe=("SPY",), exogenous=(), calendar="XNYS", splits=SPLITS, storage_root=tmp_path
+    )
+    (tmp_path / AUDIT_FILENAME).write_text('{"schema": 1, "kind": "look_op', encoding="utf-8")
+
+    store._append_audit(settings, {"kind": "look_open"})
+
+    assert store.audit_tally(settings).looks == 1
+
+
 def test_the_suite_is_sealed_whatever_head_says(
     synthetic_store, monkeypatch: pytest.MonkeyPatch
 ) -> None:

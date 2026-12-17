@@ -1624,3 +1624,99 @@ signal run into a tie and fails the test.
 because with Gaussian shocks the same 19x signal still tied at 35 origins (`har_levels` p 0.14).
 That describes this toy window's power, not the real one's. The rehearsal takes about 10s, up from
 6.5s. Nothing here says any regressor beats `har_levels` on real development data.
+
+## R234 — `_scan` reads through a private DuckDB connection with the external file cache off
+
+CI's `pytest` step on the 16 GB ubuntu runner has died in a way consistent with memory
+starvation. Three runs ended with "The hosted runner lost communication with the server": two on
+`main` (43535964768, 45697993766) and one on a PR from `holdout-reveal` (43338668551). Run
+47490683333, a push of `e0db68d` on `agent/leak-gap-checks`, ended with exit 137 in the `pytest`
+step; its quiet log names no test, so which file was running is not established. The cause is
+`_scan` reading through `duckdb.sql`, the process-wide default connection, whose external file
+cache is on by default: it keeps every distinct Parquet file read, bounded only by `memory_limit`
+(80% of RAM), so a suite that carves many scratch stores holds them all. The earlier diagnosis on
+the 8 GB Mac measured the cache at roughly 10x on-disk size, and with the cache off a peak of about
+1.9 GB of footprint at no measurable cost to read speed. Those three numbers are that diagnosis's
+measurements; no committed test reproduces them.
+
+`_scan` now reads through `store._scan_connection()`, one lazily created module-level connection
+made with `config={"enable_external_file_cache": False}`. It is shared by every read in the
+process, so a test that `SET`s on it must `RESET` in a `finally`. Nothing reads the store from
+threads, so it takes no per-call cursor. `tests/test_store_file_cache.py` pins the setting; checks
+that after a real `load_panel` neither the scan connection's nor DuckDB's default connection's
+`duckdb_external_file_cache()` holds an entry; and pins the returned frame, dtypes and order
+included, to what `main` returned before the change. The cache check was seen to fail twice: with
+the setting flipped on (25 entries on the scan connection for three files), and with `_scan`
+reverted to `duckdb.sql` (the same entries on the default connection), which is the revert the
+first check alone could not see. `_scan_connection` is added to the import ratchet's
+`BANNED_CALLS`, beside `_scan` and `_matching_files`, because it is a raw handle with none of
+`load_panel`'s guard; the holdout ratchet's `ALLOWED` is unchanged.
+
+**In `store.py`, not a test-only fixture.** The same accumulation hits the real pipeline: a full
+`features build` or a walk-forward on an 8 GB Mac, and every child process that reads the store.
+A conftest `SET` on the default connection would fix CI and leave those, and would depend on
+nothing else having touched that connection first. A private connection also keeps the setting
+from leaking into anyone else's DuckDB use.
+
+**One existing test retargeted.** `test_load_panel_returns_timestamps_in_utc_whatever_the_session_timezone`
+set `TimeZone` on the default connection, which after this change reaches no read: the test
+would have passed with the UTC normalisation removed. It now sets it on `store._scan_connection()` and
+`RESET`s it afterwards; with the normalisation removed it fails for `Asia/Kolkata` and
+`America/Los_Angeles`, as its docstring requires.
+
+No read result changes, and nothing in the seal is touched: the check order, the holdout
+boundary, the unlock, the audit and the reveal predicate are as they were.
+
+## R235 — every ledger appends through one helper that starts a torn final line's successor on a fresh line
+
+`daily/runlog.py`'s `append_text` already handled a torn final line, but the counted and audited
+ledgers did not use it: `append_trials` (`data/trials.jsonl`), `JsonlSink.append_comparisons`,
+`JsonlSink.append_decisions`, `candidate.append_agent_trials`, `candidate.append_agent_comparisons`
+and `store._append_audit` (`holdout_access.jsonl`) each appended with a plain `open("a")` and no
+separator. A writer killed mid-line (an OOM `SIGKILL`) leaves a fragment with no newline, and the
+next append glues its first record onto it: one unparseable line in place of two. Concretely, a
+torn trial line followed by two appended trials gave `count_trials` and `counts.count_all` 2,
+not 3 (the fragment's own line plus the two new trials), and a torn audit line followed by one
+`look_open` gave `audit_tally(...).looks == 0`, because the tally skips what it cannot parse: a
+sealed look that happened and is not counted.
+
+`append_text` moved to a new module, `volab.jsonl`, with no `volab` imports, so `store.py` (the
+bottom of the import graph) can use it without a cycle; `daily.runlog` and `daily.forecast` import
+it from there, unchanged in behaviour. Each of the six writers above now builds its whole batch as
+one string and makes one `append_text` call. If the file does not end in a newline, a newline is
+written first in the same write; then `flush` and `fsync`. Field order, `json.dumps` arguments
+(`allow_nan=False` where it was, not where it was not), return values and directory creation are as
+before. `tests/test_jsonl.py` pins the helper; `tests/test_counts.py` and `tests/test_store_seal.py`
+each pin one consumer, and both were seen to fail before the change (2 against 3; 0 against 1).
+
+**What it does not guarantee**, as the helper's docstring states: a torn line is still a line
+nothing can parse, and its own record is lost; the fix keeps it from taking the *next* record with
+it. The tail check is not atomic with the write, so two writers racing on one file are not made
+safe. And `fsync` is a request to the operating system, not a promise about the hardware:
+durability against a power cut is not claimed.
+
+**No written byte changes for a healthy file.** An empty file, or one ending in a newline, gets no
+separator, so the bytes appended are exactly what the old loop wrote. Two side effects of building
+the batch first: a record that fails to serialise (a `NaN` under `allow_nan=False`) now raises
+before *any* line of its batch is written, where the old loop had written the lines before it; and
+the trial, comparison, decision and agent ledgers are now fsynced, which they were not.
+
+**Two test detectors widened, two witnesses repointed, one pin moved.** `tests/test_daily.py`'s
+`_appends_to_a_file`, which the daily ledger guards use to find writer functions, recognises an
+append only by its `open` call, so with the opens moved into `volab.jsonl` it stopped seeing every
+ledger writer (17 guard tests failed in `test_daily.py`; the reviewer counted 26 across `test_daily.py`
+and `test_daily_rehearsal.py` with the route removed). It now also treats a call to `append_text` as an append,
+matched by name. `tests/test_compare.py`'s R95 path scan likewise counts `append_text` as opening
+a path, and its blindness floor now requires that call in `sink.py` in place of the `.open` and
+`.mkdir` that moved out; after review it also catches `append_text` called through its module
+(`jsonl.append_text(...)`), which the bare-name match missed. No assertion was removed from either. The two fsync witnesses
+(`test_the_start_line_is_fsynced_and_not_merely_written`, `test_the_batch_is_fsynced_and_not_merely_written`)
+patch `fsync` through `volab.jsonl` instead of `volab.daily.runlog`, which no longer imports `os`.
+`test_a_value_that_escapes_the_record_cleaning_fails_loudly` in `tests/test_evaluators_cli.py`
+asserted the decisions file existed and was empty after the NaN; it now asserts the file does not
+exist, the stronger form of its "no half-written line".
+
+**Left alone:** `agent/sprintlog.py` (gitignored, not a reported count, its own `fsync`ed append)
+and `agent/memory.py` (sprint state, not a ledger). Neither is counted or audited. The seal is not
+touched: only how `_append_audit`'s line reaches the file changed, not what it says or when it is
+written.

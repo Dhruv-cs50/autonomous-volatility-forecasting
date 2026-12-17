@@ -10,10 +10,10 @@ from __future__ import annotations
 import datetime as dt
 from pathlib import Path
 
-import duckdb
 import pandas as pd
 import pytest
 
+from volab import store
 from volab.errors import RawOverwrite, SchemaError
 from volab.paths import Tier
 from volab.store import load_panel, write_curated, write_features, write_raw
@@ -249,8 +249,13 @@ def test_load_panel_returns_timestamps_in_utc_whatever_the_session_timezone(
     host -- so on CI it would have passed with the normalisation reverted. A test that cannot
     fail is the thing this project exists to catch, so the zone is now a parameter and
     ``Asia/Kolkata`` is the case that would go red.
+
+    Set on ``store._scan_connection()``, the connection ``_scan`` actually reads through, not on
+    DuckDB's default one: since R234 a ``SET`` there would reach no read and the test could not
+    fail. ``RESET`` afterwards rather than ``'UTC'``, because that connection is shared by every
+    later read in the process and should go back to its own default.
     """
-    duckdb.sql(f"SET TimeZone='{zone}'")
+    store._scan_connection().sql(f"SET TimeZone='{zone}'")
     try:
         write_curated(
             _frame(),
@@ -269,4 +274,4 @@ def test_load_panel_returns_timestamps_in_utc_whatever_the_session_timezone(
         # The instant is unchanged by the conversion, only its rendering.
         assert frame["ts"].iloc[0] == pd.Timestamp("2023-06-15 00:00", tz="UTC")
     finally:
-        duckdb.sql("SET TimeZone='UTC'")
+        store._scan_connection().sql("RESET TimeZone")

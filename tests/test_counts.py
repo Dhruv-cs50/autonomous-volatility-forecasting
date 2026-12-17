@@ -22,7 +22,7 @@ from test_import_discipline import _graph, _packages
 import volab.candidate as candidate
 import volab.counts as counts
 from volab.agent import ledger
-from volab.walkforward import TRIAL_LEDGER, count_trials
+from volab.walkforward import TRIAL_LEDGER, Trial, append_trials, count_trials
 
 REPO = Path(__file__).resolve().parents[1]
 DEV_END = dt.date(2025, 12, 31)
@@ -245,3 +245,33 @@ def test_the_ban_catches_a_planted_import_and_a_planted_attribute_use(tmp_path) 
     # R212: counts.py is no longer exempt, so it is flagged like any other module.
     users = _count_trials_users(_src_sources(tmp_path))
     assert users == ["attr.py:2", "counts.py:1", "planted.py:1"]
+
+
+def test_trials_appended_after_a_torn_ledger_line_are_each_counted(tmp_path: Path) -> None:
+    """R235: the fragment keeps its own line and does not swallow the first new trial."""
+    path = tmp_path / TRIAL_LEDGER
+    path.parent.mkdir(parents=True)
+    path.write_text('{"model": "m", "val', encoding="utf-8")
+    trial = Trial(
+        model="har",
+        symbol="SPY",
+        horizon=5,
+        loss="qlike",
+        origins=4,
+        value=0.25,
+        dropped=0,
+        requested=4,
+        skipped=0,
+        every=5,
+        first_origin=dt.date(2021, 1, 4),
+        last_origin=dt.date(2021, 2, 1),
+        cohort="unit",
+        refused=0,
+    )
+    at = dt.datetime(2026, 12, 10, tzinfo=dt.UTC)
+
+    assert append_trials([trial, trial], root=tmp_path, at=at, sha="abc", dirty=False) == 2
+
+    assert count_trials(tmp_path) == counts.count_all(tmp_path).trials == 3
+    for line in path.read_text(encoding="utf-8").splitlines()[1:]:
+        assert json.loads(line)["model"] == "har"

@@ -91,9 +91,9 @@ from volab.daily.champion import (
     definition_sources,
     pseudo_champion,
 )
-from volab.daily.runlog import append_text
 from volab.errors import VolabError
 from volab.features.targets import HORIZONS
+from volab.jsonl import append_text
 from volab.models.base import Cohort, Model
 from volab.panel import as_of_dates, load_curated_panel
 from volab.sessions import get_calendar
@@ -320,7 +320,7 @@ def append_forecasts(lines: Sequence[ForecastLine], *, root: Path, at: dt.dateti
     written. The batch goes out in one write, flushed and fsynced -- the log is a once-a-day
     record whose claim is that it predates the reader, and a line still in a buffer is the
     cheapest way for that to be false. If the file ends in a torn line with no newline, the batch
-    starts on a fresh line rather than onto the fragment (see ``volab.daily.runlog.append_text``,
+    starts on a fresh line rather than onto the fragment (see ``volab.jsonl.append_text``,
     which this shares with the run log); the fragment is left in place and is still not a record.
     Durability against a power cut is not claimed.
     """

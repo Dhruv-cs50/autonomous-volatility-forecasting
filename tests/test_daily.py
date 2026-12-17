@@ -20,7 +20,7 @@ import pytest
 from holdout_scan import holdout_key_names
 
 import volab.daily.__main__ as daily_cli
-import volab.daily.runlog as runlog
+import volab.jsonl as jsonl
 from volab.config import HOLDOUT_UNLOCK_ENV, Settings, Splits, load_settings
 from volab.daily import LIVE_STAGES, Stage, plan_for
 from volab.daily.runlog import (
@@ -237,7 +237,7 @@ def _appends_to_a_file(source: str) -> bool:
     only reads the two ledgers. So the derivation is the conjunction of two facts about a package --
     it names a ledger file **and** it opens something for appending.
 
-    Four routes count, and the first was all the first version looked for:
+    Five routes count, and the first was all the first version looked for:
 
     - ``open(path, "a")`` or ``path.open(mode="a")``, matched on a string that is a **file mode**
       (``^[rwxabt+]+$`` containing ``a``) rather than on any string starting with "a", which flagged
@@ -245,11 +245,14 @@ def _appends_to_a_file(source: str) -> bool:
     - a mode that is **not a literal** -- ``open(path, MODE)``. Treated as an append, fail-closed,
       because a guard that can be bypassed by naming a variable is not a guard;
     - ``os.open(..., os.O_APPEND)``, and ``logging.FileHandler``, whose default mode is ``"a"``;
-    - a pandas writer with a ``mode`` keyword (``to_csv``, ``to_json``).
+    - a pandas writer with a ``mode`` keyword (``to_csv``, ``to_json``);
+    - a call to ``append_text``, the project's one append helper (``volab.jsonl``), through which
+      every ledger writer appends since R235. Matched by name, so an aliased import hides it.
 
-    **Stated limit:** this reads one file's AST. An append performed by a helper in another module,
-    or through a C extension, is invisible to it, and so is a write that does not go through any of
-    the four routes above. The guard it feeds is a floor on carelessness, not a proof.
+    **Stated limit:** this reads one file's AST. An append performed by any other helper in another
+    module, or through a C extension, is invisible to it, and so is a write that does not go
+    through any of the five routes above. The guard it feeds is a floor on carelessness, not a
+    proof.
     """
     for node in ast.walk(ast.parse(source)):
         if not isinstance(node, ast.Call):
@@ -262,7 +265,7 @@ def _appends_to_a_file(source: str) -> bool:
             if isinstance(function, ast.Name)
             else None
         )
-        if name == "FileHandler":
+        if name in {"FileHandler", "append_text"}:
             return True
         if name == "open":
             # ``path.open(mode)`` takes the mode first; ``open(path, mode)`` takes it second.
@@ -464,6 +467,7 @@ def test_the_append_detector_can_fail() -> None:
     """And the detector underneath it: a read-only module must not read as a writer."""
     assert _appends_to_a_file('path.open("a", encoding="utf-8")')
     assert _appends_to_a_file('open(path, mode="a")')
+    assert _appends_to_a_file("append_text(path, text)")
     assert not _appends_to_a_file('path.open("r", encoding="utf-8")')
     assert not _appends_to_a_file('path.read_text(encoding="utf-8")')
 
@@ -1134,9 +1138,9 @@ def test_the_start_line_is_fsynced_and_not_merely_written(
     observe. Durability past a power cut is not tested by anything and is not claimed.
     """
     synced: list[int] = []
-    real_fsync = runlog.os.fsync
+    real_fsync = jsonl.os.fsync
     monkeypatch.setattr(
-        runlog.os,
+        jsonl.os,
         "fsync",
         lambda descriptor: (synced.append(descriptor), real_fsync(descriptor))[1],
     )

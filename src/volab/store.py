@@ -52,6 +52,7 @@ import contextlib
 import contextvars
 import dataclasses
 import datetime as dt
+import functools
 import glob
 import inspect
 import json
@@ -85,6 +86,7 @@ from volab.errors import (
     SchemaError,
     UnknownSymbol,
 )
+from volab.jsonl import append_text
 from volab.paths import (
     MANDATORY_COLUMNS,
     Tier,
@@ -151,9 +153,27 @@ def _matching_files(patterns: list[str]) -> list[str]:
     return sorted({path for pattern in patterns for path in glob.glob(pattern)})
 
 
+@functools.cache
+def _scan_connection() -> duckdb.DuckDBPyConnection:
+    """The one DuckDB connection ``_scan`` reads through, with the external file cache off.
+
+    Not ``duckdb.sql``, whose process-wide default connection has that cache on. It keeps every
+    distinct Parquet file read, bounded only by ``memory_limit`` (80% of RAM by default) -- so a
+    process that reads many stores holds them all. CI's ``pytest`` step has died this way: one
+    run killed with exit 137, three more losing the runner, consistent with memory starvation.
+    The diagnosis on an 8 GB Mac measured the cache at roughly ten times on-disk size, and a peak
+    of about 1.9 GB with it off at no measurable read-speed cost; no committed test reproduces
+    those numbers. A private connection rather than a ``SET`` on the
+    default one, so the setting neither depends on nor leaks into anyone else's DuckDB use.
+    Nothing reads the store from threads; if that changes, take a ``.cursor()`` per call.
+    """
+    # Shared by every read in the process: a test that SETs on it must RESET in a finally.
+    return duckdb.connect(config={"enable_external_file_cache": False})
+
+
 def _scan(patterns: list[str]) -> pd.DataFrame:
     """Read every row under ``patterns``, with the Hive ``date`` partition value attached."""
-    relation = duckdb.sql(
+    relation = _scan_connection().sql(
         "SELECT * FROM read_parquet($patterns, hive_partitioning := true)",
         params={"patterns": patterns},
     )
@@ -391,15 +411,15 @@ def _append_audit(settings: Settings, record: dict[str, Any]) -> None:
 
     The ONLY function in this package that appends to the log (``audit_tally`` only reads it), so
     a second writer with a different ordering cannot grow. ``flush`` buys durability across
-    process death and ``fsync`` across power loss; measured, 0.070 ms against 0.053 ms for flush
-    alone.
+    process death and ``fsync`` asks for it across power loss; measured, 0.070 ms against 0.053 ms
+    for flush alone. Through ``append_text``, so a torn final line left by a killed writer gets a
+    newline before this record rather than swallowing it, which would hide a look from
+    ``audit_tally`` (R235).
     """
-    path = settings.storage_root / AUDIT_FILENAME
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps({"schema": AUDIT_SCHEMA, **record}) + "\n")
-        handle.flush()
-        os.fsync(handle.fileno())
+    append_text(
+        settings.storage_root / AUDIT_FILENAME,
+        json.dumps({"schema": AUDIT_SCHEMA, **record}) + "\n",
+    )
 
 
 @dataclasses.dataclass(frozen=True)

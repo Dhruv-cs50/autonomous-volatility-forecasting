@@ -30,7 +30,7 @@ import pytest
 import volab.daily as daily_package
 import volab.daily.__main__ as daily_cli
 import volab.daily.forecast as forecast
-import volab.daily.runlog as runlog
+import volab.jsonl as jsonl
 import volab.walkforward as walkforward
 from volab.config import Settings, load_settings
 from volab.daily import LIVE_STAGES, Stage, plan_for, with_instant
@@ -1919,8 +1919,9 @@ def test_a_third_party_private_is_not_a_private_import() -> None:
 def test_at_least_these_four_daily_modules_show_a_foreign_reference() -> None:
     """The floor: a scan that matched nothing would report every module as clean.
 
-    ``runner`` and ``runlog`` are rightly absent -- they import only from ``volab.daily`` and
-    ``volab.daily.runlog``, so they reach no other package and have nothing to report. Which is
+    ``runner`` is rightly absent -- it imports only from ``volab.daily`` and
+    ``volab.daily.runlog``, so it reaches no other package and has nothing to report; ``runlog``
+    reaches only ``volab.jsonl``, for its append (R235). Which is
     why this is a floor over four named stems and not a claim about every module: it is satisfied
     by those four whatever else is there, and ``_daily_sources`` states the further bound that a
     module in a subpackage under ``daily/`` is not among the sources at all.
@@ -2062,13 +2063,13 @@ def test_the_batch_is_fsynced_and_not_merely_written(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     synced: list[int] = []
-    real_fsync = runlog.os.fsync
+    real_fsync = jsonl.os.fsync
 
     def recording(descriptor: int) -> None:
         synced.append(descriptor)
         real_fsync(descriptor)
 
-    monkeypatch.setattr(runlog.os, "fsync", recording)
+    monkeypatch.setattr(jsonl.os, "fsync", recording)
 
     append_forecasts([_line(), _line(horizon=1)], root=tmp_path, at=_AT)
 
