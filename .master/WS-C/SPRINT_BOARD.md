@@ -6,12 +6,12 @@ Board ids F4-01..F4-05 (plan tasks 1-5). Tasks 3-5 not started: they wait for A 
 | ID | Story | Owner | Est. | Depends on | Status |
 |----|-------|-------|------|------------|--------|
 | WS-C-S1 | Survey the mirror without downloading; ask for download approval | Manager | 30m | none | Done: ask sent, BLOCKED on Dhruv's yes |
-| WS-C-S2 | `option_mfiv.py` pure VIX-method functions, test-first | Engineer | 1h | none | In progress |
+| WS-C-S2 | `option_mfiv.py` pure VIX-method functions, test-first | Engineer | 1h | none | Done (S2 commit) |
 | WS-C-S3 | Clone mirror, `tools/option_mirror.py`, manifest, coverage report, h=1 stop | Engineer | 1h | S1 approval | Blocked: download approval |
 
 ## Checklist
 - [ ] Download approval relayed from Dhruv
-- [ ] S2 tests red then green; ruff check/format clean
+- [x] S2 tests red then green; ruff check/format clean, mypy clean
 - [ ] Full suite once before going idle
 - [ ] h=1 + MIN_STRIKES decision from Dhruv (after S3)
 

@@ -1,0 +1,147 @@
+"""Model-free implied variance (MFIV) from one ETF option chain, by the Cboe VIX white-paper method.
+
+Pure functions, no I/O (B1 task 2; design ``docs/superpowers/specs/2026-12-15-option-implied-
+variance-b1-design.md``). A chain frame holds one symbol on one date, with columns ``expiration``
+(date), ``strike``, ``type`` (``"call"``/``"put"``), ``bid`` and ``ask``.
+
+Rules a reader would otherwise have to reverse-engineer:
+
+- A quote is dropped before anything else if its bid or ask is missing, its ask is not positive,
+  or it is crossed (bid > ask). Strike spacing ``ΔK`` is then taken over the strikes that survive
+  the walk, so a dropped quote gives exactly the result of deleting it.
+- A zero bid stays in the walk: one is skipped, two in a row end it.
+- Too few usable strikes, no forward, no bracketing pair of expiries, or a non-positive variance
+  all give ``None``. A later expiry is never used in place of a missing one, and nothing is filled.
+- Exercise is assumed European; the ETF options are American. That bias is a recorded limitation.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import math
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+
+# shortcut: provisional until Dhruv's B1-1 decision on the coverage report; set it from that.
+MIN_STRIKES = 10
+_MINUTES_PER_YEAR = 525_600
+_NEW_YORK = ZoneInfo("America/New_York")
+_SETTLEMENT = dt.time(16)  # ETF options are PM-settled at the 4:00 pm close
+
+
+def year_fraction(start: dt.datetime, end: dt.datetime) -> float:
+    """Calendar minutes from ``start`` to ``end`` over minutes per year, as in the VIX method."""
+    if start.tzinfo is None or end.tzinfo is None:
+        raise ValueError("year_fraction needs timezone-aware datetimes")
+    return (end - start).total_seconds() / 60 / _MINUTES_PER_YEAR
+
+
+def _valid(quotes: pd.DataFrame) -> pd.DataFrame:
+    """Quotes with a bid and a positive, uncrossed ask, with ``mid`` added, indexed by strike."""
+    ok = quotes["bid"].notna() & quotes["ask"].notna() & (quotes["ask"] > 0)
+    ok &= quotes["bid"] >= 0
+    ok &= quotes["bid"] <= quotes["ask"]
+    out = quotes.loc[ok, ["strike", "bid", "ask"]].copy()
+    out["mid"] = (out["bid"] + out["ask"]) / 2
+    return out.drop_duplicates("strike").set_index("strike").sort_index()
+
+
+def forward_and_k0(
+    calls: pd.DataFrame, puts: pd.DataFrame, tau: float, rate: float
+) -> tuple[float, float]:
+    """Put-call-parity forward at the strike minimising |C - P|, and K0 (max strike <= F).
+
+    Raises ``ValueError`` if no strike has a valid call and put quote.
+    """
+    c, p = _valid(calls)["mid"], _valid(puts)["mid"]
+    both = c.index.intersection(p.index)
+    if both.empty:
+        raise ValueError("no strike has both a valid call and a valid put quote")
+    gap = (c[both] - p[both]).abs()
+    k_star = float(gap.index[int(gap.to_numpy().argmin())])
+    forward = k_star + math.exp(rate * tau) * float(c[k_star] - p[k_star])
+    strikes = c.index.union(p.index)
+    # shortcut: tolerance keeps parity's float noise (F = 99.999...) from pushing K0 down a strike
+    below = strikes[strikes <= forward * (1 + 1e-12)]
+    if below.empty:
+        raise ValueError("no strike at or below the forward")
+    return forward, float(below.max())
+
+
+def _walk(mids: pd.DataFrame, strikes: list[float]) -> list[tuple[float, float]]:
+    """(strike, mid) outward along ``strikes``: skip a zero bid, stop after two in a row."""
+    bids, mid = mids["bid"].to_dict(), mids["mid"].to_dict()
+    taken: list[tuple[float, float]] = []
+    zeros = 0
+    for k in strikes:
+        if k not in bids:
+            continue
+        if bids[k] == 0:
+            zeros += 1
+            if zeros == 2:
+                break
+            continue
+        zeros = 0
+        taken.append((k, float(mid[k])))
+    return taken
+
+
+def expiry_variance(chain_one_expiry: pd.DataFrame, tau: float, rate: float) -> float | None:
+    """Annualised σ² for one expiry, or ``None`` (fewer than ``MIN_STRIKES`` usable, or σ² <= 0)."""
+    calls = chain_one_expiry[chain_one_expiry["type"] == "call"]
+    puts = chain_one_expiry[chain_one_expiry["type"] == "put"]
+    try:
+        forward, k0 = forward_and_k0(calls, puts, tau, rate)
+    except ValueError:
+        return None
+    c, p = _valid(calls), _valid(puts)
+    below = _walk(p, sorted((k for k in p.index if k < k0), reverse=True))
+    above = _walk(c, sorted(k for k in c.index if k > k0))
+    at_k0 = [float(q["mid"].to_dict()[k0]) for q in (p, c) if k0 in q.index]
+    centre = [(k0, sum(at_k0) / len(at_k0))] if at_k0 else []
+    used = sorted([*below, *centre, *above])
+    if len(used) < MIN_STRIKES:
+        return None
+    ks = [k for k, _ in used]
+    total = 0.0
+    for i, (k, q) in enumerate(used):
+        lo = ks[i - 1] if i > 0 else k
+        hi = ks[i + 1] if i < len(ks) - 1 else k
+        dk = (hi - lo) / (2 if 0 < i < len(ks) - 1 else 1)
+        total += dk / k**2 * q
+    sigma2 = 2 / tau * math.exp(rate * tau) * total - (forward / k0 - 1) ** 2 / tau
+    return sigma2 if math.isfinite(sigma2) and sigma2 > 0 else None
+
+
+def mfiv(chain: pd.DataFrame, asof: dt.datetime, target: dt.datetime, rate: float) -> float | None:
+    """Annualised σ² at ``target``, interpolated in total variance between the bracketing expiries.
+
+    ``None`` if no expiry at least one calendar day out lies at or before ``target`` with another
+    after it, or if either leg has no variance.
+    """
+    tau = year_fraction(asof, target)
+    one_day = 1440 / _MINUTES_PER_YEAR
+    taus = {
+        expiry: year_fraction(asof, dt.datetime.combine(expiry, _SETTLEMENT, tzinfo=_NEW_YORK))
+        for expiry in chain["expiration"].unique()
+    }
+    taus = {e: t for e, t in taus.items() if t >= one_day}
+    near = [e for e, t in taus.items() if t <= tau]
+    far = [e for e, t in taus.items() if t > tau]
+    if not near or not far:
+        return None
+    e1, e2 = max(near, key=taus.__getitem__), min(far, key=taus.__getitem__)
+    tau1, tau2 = taus[e1], taus[e2]
+    v1 = expiry_variance(chain[chain["expiration"] == e1], tau1, rate)
+    v2 = expiry_variance(chain[chain["expiration"] == e2], tau2, rate)
+    if v1 is None or v2 is None:
+        return None
+    w = (tau2 - tau) / (tau2 - tau1)
+    sigma2 = (w * tau1 * v1 + (1 - w) * tau2 * v2) / tau
+    return sigma2 if sigma2 > 0 else None
+
+
+def to_vix_points(sigma2: float) -> float:
+    """σ² as an annualised volatility in VIX points, ``100 * sqrt(σ²)``."""
+    return 100 * math.sqrt(sigma2)
