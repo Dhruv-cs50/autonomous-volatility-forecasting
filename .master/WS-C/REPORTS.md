@@ -1,0 +1,20 @@
+# WS-C reports (append-only)
+
+## 2026-12-17 REPORT WS-C | BLOCKED | sprint 1
+
+Done: WS-C-S1. Surveyed the option mirror through the GitHub API only (repo metadata, git tree, and the README/LICENSE/DECOMPRESSION text files). No data file downloaded or cloned.
+Evidence: `gh api repos/anahatsingh-ui/options-dataset-hist` -> MIT licence, repo size 1,395,762 KB, HEAD 37f6c456fe1a4775c875673fb8ef907d5cd2fd66, pushed 2026-07-16. `git/trees/<HEAD>?recursive=1` (not truncated) -> 61 blobs, 1,682,786,404 bytes. README: "Files are plain git blobs (no LFS)", so clone size = blob size.
+Files changed: .master/WS-C/SPRINT_BOARD.md, .master/WS-C/REPORTS.md
+Interface changes: none
+Assumptions made: clone destination outside every repo and not under iCloud Desktop: `/Users/dhruvshah/dev/vendor-mirrors/options-dataset-hist` (new, empty). Own worktree created at `vol-lab-phase5/.claude/worktrees/ws-c-mfiv` on new branch `agent/ws-c-mfiv` from 20d4055 (the session opened in the master checkout); added `.claude/worktrees/` to the shared `.git/info/exclude` so it does not show as untracked in vol-lab-phase5.
+Blockers or decisions needed from master: Dhruv's explicit yes to download.
+- Source: https://github.com/anahatsingh-ui/options-dataset-hist (preservation mirror of philippdubach/options-dataset-hist; MIT (c) 2025 Philipp D. Dubach, covering the compilation; README says the exchange quotes are for research/education, as-is, takedown on request; the repo's own .gitignore comment says "Vendor/exchange files - research use only, never publish").
+- Option A (plan as written): `git clone --depth 1` of everything: 61 files, 1,682,786,404 bytes (~1.57 GiB). 54 parquet = 1,681,389,588 bytes.
+- Option B (smaller): sparse/partial clone of only spy|qqq|iwm/options_2016..2025.parquet: 30 files, 1,397,917,584 bytes (~1.30 GiB). Covers B1's whole window (derivation starts 2016-07-01). Manifest would hash those 30.
+- Disk: 128 GiB free.
+- Per-file sizes:
+- spy/ (options_YYYY.parquet, bytes): 2008 7,562,100; 2009 7,401,929; 2010 10,334,068; 2011 13,014,173; 2012 14,826,465; 2013 15,784,673; 2014 19,077,869; 2015 22,475,862; 2016 25,815,517; 2017 28,570,034; 2018 36,266,339; 2019 41,731,396; 2020 59,100,008; 2021 64,071,426; 2022 57,070,606; 2023 47,343,699; 2024 56,948,550; 2025 58,216,546; underlying_prices 252,066
+- qqq/ (options_YYYY.parquet, bytes): 2011 7,271,151; 2012 10,197,428; 2013 12,257,488; 2014 18,615,540; 2015 17,841,650; 2016 17,307,631; 2017 22,352,523; 2018 29,215,815; 2019 30,998,008; 2020 59,412,637; 2021 74,224,966; 2022 69,941,736; 2023 71,647,343; 2024 82,434,832; 2025 85,765,453; underlying_prices 332,454
+- iwm/ (options_YYYY.parquet, bytes): 2008 6,477,284; 2009 7,239,446; 2010 8,142,533; 2011 12,188,862; 2012 13,379,318; 2013 15,638,294; 2014 19,352,990; 2015 23,550,654; 2016 31,289,602; 2017 29,281,991; 2018 26,186,310; 2019 26,755,837; 2020 38,278,654; 2021 47,748,887; 2022 47,465,438; 2023 42,289,198; 2024 46,366,769; 2025 43,819,833; underlying_prices 257,707
+- top level: .gitignore 72; DECOMPRESSION.md 1,871; LICENSE 1,074; ORIGINAL_README.md 3,421; README.md 2,119; dataset_description.pdf 1,364,963; dataset_description.tex 23,296
+Next: WS-C-S2 (option_mfiv.py, test-first) now. S3 (clone, tool, manifest, coverage, h=1 stop) only after approval.
