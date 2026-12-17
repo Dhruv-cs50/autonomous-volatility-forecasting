@@ -11,10 +11,12 @@ import pytest
 
 from volab.ingest.option_mfiv import (
     MIN_STRIKES,
+    bracketing_expiries,
     expiry_variance,
     forward_and_k0,
     mfiv,
     to_vix_points,
+    usable_strikes,
     year_fraction,
 )
 
@@ -186,3 +188,25 @@ def test_interpolation_hits_the_known_total_variance() -> None:
 
 def test_to_vix_points() -> None:
     assert to_vix_points(0.04) == pytest.approx(20.0)
+
+
+def test_usable_strikes_counts_what_the_variance_sums_over() -> None:
+    near = _chain(strikes=range(80, 121))  # every model price is positive here
+    assert usable_strikes(near, TAU, RATE) == 41
+    stopped = _set(_set(near, 85.0, "put", bid=0.0), 84.0, "put", bid=0.0)
+    assert usable_strikes(stopped, TAU, RATE) == 35  # 86..120
+    assert usable_strikes(near[near["type"] == "call"], TAU, RATE) == 0
+
+
+def test_bracketing_expiries_picks_the_nearest_pair_at_least_a_day_out() -> None:
+    asof = _close(dt.date(2024, 1, 9))  # Tuesday
+    expiries = [dt.date(2024, 1, d) for d in (9, 10, 12, 19, 26)]
+    target = _close(dt.date(2024, 1, 17))
+    pair = bracketing_expiries(expiries, asof, target)
+    assert pair is not None
+    assert [e for e, _ in pair] == [dt.date(2024, 1, 12), dt.date(2024, 1, 19)]
+    assert pair[0][1] == pytest.approx(3 * 1440 / 525_600)
+    # Target one day out: the only expiry at or under it is 0 days out, so no pair.
+    assert (
+        bracketing_expiries(expiries[:1] + expiries[2:], asof, _close(dt.date(2024, 1, 10))) is None
+    )

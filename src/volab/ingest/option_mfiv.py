@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+from collections.abc import Iterable
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -87,8 +88,10 @@ def _walk(mids: pd.DataFrame, strikes: list[float]) -> list[tuple[float, float]]
     return taken
 
 
-def expiry_variance(chain_one_expiry: pd.DataFrame, tau: float, rate: float) -> float | None:
-    """Annualised σ² for one expiry, or ``None`` (fewer than ``MIN_STRIKES`` usable, or σ² <= 0)."""
+def _strikes_used(
+    chain_one_expiry: pd.DataFrame, tau: float, rate: float
+) -> tuple[float, float, list[tuple[float, float]]] | None:
+    """(F, K0, [(strike, Q)] ascending) the variance sums over, or ``None`` without a forward."""
     calls = chain_one_expiry[chain_one_expiry["type"] == "call"]
     puts = chain_one_expiry[chain_one_expiry["type"] == "put"]
     try:
@@ -100,9 +103,21 @@ def expiry_variance(chain_one_expiry: pd.DataFrame, tau: float, rate: float) -> 
     above = _walk(c, sorted(k for k in c.index if k > k0))
     at_k0 = [float(q["mid"].to_dict()[k0]) for q in (p, c) if k0 in q.index]
     centre = [(k0, sum(at_k0) / len(at_k0))] if at_k0 else []
-    used = sorted([*below, *centre, *above])
-    if len(used) < MIN_STRIKES:
+    return forward, k0, sorted([*below, *centre, *above])
+
+
+def usable_strikes(chain_one_expiry: pd.DataFrame, tau: float, rate: float) -> int:
+    """How many strikes ``expiry_variance`` would sum over; 0 without a forward."""
+    found = _strikes_used(chain_one_expiry, tau, rate)
+    return 0 if found is None else len(found[2])
+
+
+def expiry_variance(chain_one_expiry: pd.DataFrame, tau: float, rate: float) -> float | None:
+    """Annualised σ² for one expiry, or ``None`` (fewer than ``MIN_STRIKES`` usable, or σ² <= 0)."""
+    found = _strikes_used(chain_one_expiry, tau, rate)
+    if found is None or len(found[2]) < MIN_STRIKES:
         return None
+    forward, k0, used = found
     ks = [k for k, _ in used]
     total = 0.0
     for i, (k, q) in enumerate(used):
@@ -114,17 +129,18 @@ def expiry_variance(chain_one_expiry: pd.DataFrame, tau: float, rate: float) -> 
     return sigma2 if math.isfinite(sigma2) and sigma2 > 0 else None
 
 
-def mfiv(chain: pd.DataFrame, asof: dt.datetime, target: dt.datetime, rate: float) -> float | None:
-    """Annualised σ² at ``target``, interpolated in total variance between the bracketing expiries.
+def bracketing_expiries(
+    expirations: Iterable[dt.date], asof: dt.datetime, target: dt.datetime
+) -> tuple[tuple[dt.date, float], tuple[dt.date, float]] | None:
+    """((near, τ1), (next, τ2)) with τ1 <= τ(target) < τ2, both at least one calendar day out.
 
-    ``None`` if no expiry at least one calendar day out lies at or before ``target`` with another
-    after it, or if either leg has no variance.
+    Expiries settle at 16:00 America/New_York. ``None`` if no such pair exists.
     """
     tau = year_fraction(asof, target)
     one_day = 1440 / _MINUTES_PER_YEAR
     taus = {
         expiry: year_fraction(asof, dt.datetime.combine(expiry, _SETTLEMENT, tzinfo=_NEW_YORK))
-        for expiry in chain["expiration"].unique()
+        for expiry in set(expirations)
     }
     taus = {e: t for e, t in taus.items() if t >= one_day}
     near = [e for e, t in taus.items() if t <= tau]
@@ -132,11 +148,24 @@ def mfiv(chain: pd.DataFrame, asof: dt.datetime, target: dt.datetime, rate: floa
     if not near or not far:
         return None
     e1, e2 = max(near, key=taus.__getitem__), min(far, key=taus.__getitem__)
-    tau1, tau2 = taus[e1], taus[e2]
+    return (e1, taus[e1]), (e2, taus[e2])
+
+
+def mfiv(chain: pd.DataFrame, asof: dt.datetime, target: dt.datetime, rate: float) -> float | None:
+    """Annualised σ² at ``target``, interpolated in total variance between the bracketing expiries.
+
+    ``None`` if ``bracketing_expiries`` finds no pair, or if either leg has no variance. A later
+    expiry never stands in for a missing leg.
+    """
+    pair = bracketing_expiries(chain["expiration"], asof, target)
+    if pair is None:
+        return None
+    (e1, tau1), (e2, tau2) = pair
     v1 = expiry_variance(chain[chain["expiration"] == e1], tau1, rate)
     v2 = expiry_variance(chain[chain["expiration"] == e2], tau2, rate)
     if v1 is None or v2 is None:
         return None
+    tau = year_fraction(asof, target)
     w = (tau2 - tau) / (tau2 - tau1)
     sigma2 = (w * tau1 * v1 + (1 - w) * tau2 * v2) / tau
     return sigma2 if sigma2 > 0 else None
