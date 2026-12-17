@@ -93,3 +93,9 @@ Blockers or decisions needed from master:
 4. For Dhruv: merge #43? Separately, run the matched-iv cohorts? (counted trials)
 Next: idle until master/Dhruv answers. Scratch worktree removed; no background job running.
 
+## REPORT WS-A | PROGRESS | post-PR | main merged into #43 (2026-12-17)
+
+Done: Auto-fix reported a merge conflict after PR #41 landed on main (4351a0a). Merged origin/main by merge commit 18ce7c7. Only conflict: docs/superpowers/phase5-decisions.md, where both sides appended. Resolved by keeping both: main's R238-R240, then R250. No line of main's removed.
+Evidence: tests for every file touched on both sides (curate/load/targets/model-input truncation, truncation_equivalence, scoring_accounting, no_date_literals, agent_sprintlog, the three matched-iv files) -> 149 passed in 255 s; ruff check/format clean. Whole suite not rerun after this merge (last whole run: 3227 passed at cc2788f).
+Next: idle; the open decisions from the DONE report stand.
+
