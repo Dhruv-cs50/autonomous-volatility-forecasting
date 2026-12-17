@@ -47,3 +47,18 @@ Finding (not in plan): the plan's name `iv_var_h66` matches `HarRvIv`'s `f"iv_va
 Assumptions made: `evaluate` appends nothing to the trial ledger (only `append_trials` writes; not called), so the in-process PHASE3_IV test adds no counted trial.
 Next: WS-A-S3.
 
+## REPORT WS-A | BLOCKED | sprint 1 | WS-A-S3 done; S4 waits on Dhruv's yes to the fetch (2026-12-17)
+
+Done: WS-A-S3 = plan task 3, commit 19e0a1b.
+Evidence:
+- RED: `pytest tests/test_iv_own_model.py` -> `ImportError: cannot import name 'MATCHED_IV'`.
+- GREEN: `test_iv_own_model, test_iv_model (unchanged), test_preregistration_fence (unchanged), test_agent_vocabulary, test_candidate_cli, test_evaluators_cli, test_model_interface, test_reveal, test_reveal_cli, test_matched_iv_features, test_leaderboard` -> `517 passed`; `test_compare.py` -> `209 passed`. ruff check/format, mypy src clean. New file: 9 tests, ~5 s (conformance 3 s).
+Tests (new): test_it_declares_the_own_column_at_each_horizon_and_answers_h66, test_it_is_named_and_fits_the_target_side, test_it_skips_an_origin_whose_own_column_is_null, test_it_skips_when_too_few_training_rows_carry_the_own_column, test_the_full_conformance_suite_passes (h=1, 5, 22, 66), test_the_cohorts_are_exploratory_and_leave_the_registered_ones_alone, test_for_spy_it_forecasts_exactly_what_har_rv_iv_does[1, 5, 22].
+Files changed: src/volab/models/iv.py, src/volab/compare/cohorts.py, tests/test_iv_own_model.py, tests/test_compare.py.
+Interface changes: `_fit_matched` (private helper), `OWN_DOMAIN`, `HarRvIvOwn`, `har_rv_iv_own()`; `MATCHED_IV` ("matched-iv"), `MATCHED_IV_H66` ("matched-iv-h66") registered in `COHORTS`; `answering(h)` now also names them.
+Assumptions made:
+- The shared conformance toy (seven months) scores no origin at h=66, so the h=66 probe stretches the same synthetic panel to seventeen months via `mock.patch.object(test_truncation_equivalence, "SYNTHETIC_FIRST", ...)`, the precedent `test_daily_forecast` set.
+- `tests/test_compare.py` pins the exact `COHORTS` dict and `answering()` tuples (plan did not list it): updated. Its `_contenders` helper named at most seven contestants (`zip("abcdefg", strict=False)`); now eight letters. Later letters draw after earlier ones, so existing callers' columns are unchanged (test_compare 209 green).
+Blockers or decisions needed: WS-A-S4 needs Dhruv's explicit yes to the Cboe fetch (asked in my chat). What would run: `python -m volab.ingest fetch --source cboe_vix` from cdn.cboe.com, which downloads only VXN, RVX, VIX3M full-history CSVs (VIX/VIX9D/VIX1D/VVIX already hold a December-2026 monthly slot in the committed archive, so they are skipped before any download), roughly 0.2 MB each. Then build-raw and curate with --source cboe_vix, features build, all in this worktree's own store.
+Next: S4 Step 1 snapshot (no network) now; the rest on Dhruv's yes.
+
