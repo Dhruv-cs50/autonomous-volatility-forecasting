@@ -63,3 +63,18 @@ Design: `docs/superpowers/specs/2026-12-15-option-implied-variance-b1-design.md`
 ## B: option-chain study
 
 A design conversation with the user, not an agent story. **Decided 2026-12-15: exploratory, on 2016–2025 only.** The 2026 holdout is spent and the candidate data ends in Dec 2025, so B makes no confirmatory claim. **Data, decided 2026-12-15:** the `anahatsingh-ui/options-dataset-hist` mirror of Philipp Dubach's MIT dataset (EOD chains for SPY, QQQ and IWM with bid/ask, volume and OI, 4:00 pm ET snapshot; the original went offline in 2026). Kept out of git; nothing is downloaded until B's design is approved.
+
+## Workstreams (master session, 2026-12-17)
+
+Dhruv asked for the remaining items to run at once, as app side sessions each running dev-team in
+workstream mode and reporting to this (master) session. He waived the 8 GB serial rule for this push.
+This board stays the master board; each workstream keeps `.master/<WS>/SPRINT_BOARD.md` and
+`REPORTS.md` on its own branch. Decision-log numbers are split to avoid collisions: master
+R240-R249, WS-A R250-R259, WS-B R260-R269, WS-C R270-R279.
+
+| WS | Goal | Where | Owned paths | Depends on | Status |
+|----|------|-------|-------------|------------|--------|
+| master | F1-05d, then the `agent/finish` PR | `vol-lab-phase5`, `agent/finish` | this board, `tests/test_no_date_literals.py`, `tests/test_scoring_accounting.py`, `tools/score_leak_plants.py`, `docs/leak-*.md`, `docs/superpowers/phase5-decisions.md` (R240-R249) | none | in progress |
+| WS-A | F2: build A (matched IV), merge `origin/main` first, PR not merged | `vol-lab-matched-iv`, `agent/matched-iv` | the A plan's files | none | starting |
+| WS-B | F3-02 paper draft and F3-03 softened LinkedIn draft | new worktree from `agent/finish` | `docs/paper.md`, `docs/paper/`, `../linkedin-posts-softened.md` (outside git) | none | starting |
+| WS-C | F4: B1-1 up to its stops, B1-2 meanwhile; B1-3 onward only after A merges | new worktree from `agent/finish` | B1 plan task 1 and 2 files | F2 merged, for B1-3 onward | starting |
