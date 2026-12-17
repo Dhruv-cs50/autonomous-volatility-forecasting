@@ -1797,3 +1797,44 @@ session's range for this push (`docs/finish-sprint-board.md`).
   label shifted identically in both runs is outside what a truncation comparison can see.
 
 Results and commits: `docs/leak-plant-round.md`, "Follow-up (F1-05d)".
+
+## R241 — `_scan` reads by name, so a dataset that gains a column stays readable across older files
+
+Dhruv chose "union_by_name, own PR (Recommended)" on 2026-12-17, after WS-A found the hazard.
+`git grep` for R241 across every local and remote ref found no use; R240-R249 are the master
+session's range.
+
+**The fault.** `_scan` read `read_parquet($files, hive_partitioning := true)`, which takes the first
+file's schema as the scan's. Step 5 reads every partition in scope whatever `end` is (step 9 needs
+the rows the window excludes), so a column added to a dataset always meets the files written before
+it. Build A adds four columns to `har_daily` (37 to 41). In a scope holding both schemas the read
+either **raised** `schema mismatch in glob` (newer file first in path order) or **silently dropped**
+the new columns from every row (older file first), whatever `end` or `columns` asked for. The main
+store holds 209 old-schema `har_daily` partitions per symbol past `dev_end`, written by the reveal,
+so its first `features build` after A would have broken every `har_daily` read there.
+
+**The change.** `union_by_name := true` in `_scan`'s SQL, nothing else. An older file reads a column
+it lacks as null for its rows.
+
+**What the seal still refuses, and how that was checked.** The change sits in step 5, after the
+step 3 boundary test and after the audit opens, so which `end` is refused and which reads are
+audited is untouched; `tests/test_store_seal.py`, `tests/test_holdout_scan.py` and
+`test_holdout_guard_raises_before_touching_filesystem` pass unchanged. Step 9 rests on DuckDB
+preferring the Hive `date` value to a file column of that name; with union-by-name in DuckDB 1.5.6,
+`test_hive_partition_value_wins_over_a_same_named_file_column` still passes. A file missing `as_of`
+beside files that have it now reads `as_of` as null, which step 8 refuses (HoldoutViolation); before,
+it was refused as a DuckDB error or a step 6 SchemaError depending on file order. A new test pins it
+in both orders.
+
+**Accepted shift, recorded.** A file missing `ts`, `symbol` or `ingested_at` in a scope whose other
+files carry it now reads that column as null instead of failing. The `write_*` functions refuse such
+a file, so no file this package wrote can be one; a check on nulls in those columns would sit in
+`load_panel` outside this change and is left until a store shows the case.
+
+**Real-data identity.** The phase 5 store's partitions dated on or before `dev_end` (78,716 files,
+none later) were cloned into a scratch `data/`. Every persisted table, per symbol and per dataset
+across its symbols (48 reads, 78,730 rows), was read through `load_panel` before and after: 47
+frames identical by `assert_frame_equal(check_exact=True)` plus column order and dtypes. The 48th,
+raw `cboe_vix` across all four series, raised `schema mismatch` before (VVIX has no OHLC) and reads
+after; no caller reads raw `cboe_vix` across series. Peak memory over the sweep was unchanged
+(1.4-1.6 GB both ways); time rose from about 21 s to 26 s, the cost of reading every footer first.
