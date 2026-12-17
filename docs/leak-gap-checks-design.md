@@ -100,6 +100,15 @@ stages it must cover:
        `pyarrow.parquet.write_table` and `shelve`/`dbm`.
      - The synthetic panel has no late-starting series. So a cache that only fills values for
        sessions before a series begins changes no value there, and only the hook can catch it.
+     - The hook wraps feature builds only. A model fit runs in no hooked child, so state a fit
+       writes to disk and the next run reads back is not caught. F1-05c's `variant_isolation`
+       is a working example: GARCH warm starts kept in a temp-directory JSON file moved
+       `garch11_skewt` at 122 of 123 probe origins and passed all seven LG checks. The whole
+       suite noticed it, but outside LG: 23 failures in `tests/test_garch.py`, the honest catch
+       among them `test_the_same_view_forecasts_the_same_number_twice` (F1-05d). A state file
+       that left in-process repeat fits unchanged would pass that too. Closing it means running
+       each contestant's fit in a hooked child, after measuring which writes the fitting
+       libraries make legitimately. That is a story of its own, not yet scheduled.
 
 **Choosing cutoffs.** Most checks sample their cutoffs, so every check also includes "awkward"
 cutoffs picked by general rules:

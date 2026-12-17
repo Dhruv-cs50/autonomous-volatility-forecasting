@@ -1778,3 +1778,22 @@ log records which reads happened; it holds no market data.
 
 The change was made by the manager, who received the ruling directly. The auditor declined to act on
 a relayed approval, which is the behaviour the project asks of subagents.
+
+## R240 — F1-05d: the blind-variant misses get two check fixes, a probe fix and a recorded limit
+
+Dhruv chose "Recommended set" for the F1-05c follow-up on 2026-12-17. Before taking the number,
+`git grep` for R240 across every local and remote ref found no use; R240-R249 are the master
+session's range for this push (`docs/finish-sprint-board.md`).
+
+- **LG-2.2 widened, not replaced.** Names bound to constants in the same module and star-unpacked
+  tuples now count as constants. Cross-module constants are left as a `shortcut:`: no plant or
+  review has shown that shape.
+- **LG-2.1 gains check 4** on `scoreable_origins`, rather than moving checks 1 to 3 onto it, because
+  those checks deliberately pick extreme and typical origins; check 4 covers selection itself.
+- **LG-1.4's fit-time gap is recorded, not closed.** Running every contestant's fit under the write
+  hook needs a measurement of which writes the fitting libraries make legitimately. That is a story
+  of its own; the whole suite already notices the F1-05c example through `test_garch.py`.
+- **`variant_model_inputs` gets no new LG check.** `test_recalibrated.py` already catches it, and a
+  label shifted identically in both runs is outside what a truncation comparison can see.
+
+Results and commits: `docs/leak-plant-round.md`, "Follow-up (F1-05d)".

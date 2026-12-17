@@ -227,3 +227,42 @@ Whether any other LG check caught the three misses is **unknown**: those reruns 
   percentile, and shrinks `requested` along with them, so the accounting still balances. The
   tool's probe window showed no change, so this miss is unconfirmed until liveness is shown on
   the data the check reads.
+
+## Follow-up (F1-05d, December 2026)
+
+Dhruv chose the recommended follow-up set on 2026-12-17. Two checks were changed, the tool's
+probe was fixed, and every F1-05c miss was rerun in a fresh clone built from `0bd958d`
+(baseline: 3,196 passed in 13m13s). Logs:
+`/Users/dhruvshah/dev/Autonomous Volotility Forcasting/leak-plant-run/run.log` and `run2.log`,
+outside git.
+
+**Changes.**
+- LG-2.2 (`19f4139`): a constant is now a literal, a tuple of literals, or a name the same
+  module binds to one, passed directly or star-unpacked. A constant imported from another
+  module still passes (recorded as a `shortcut:` in the test).
+- LG-2.1 (`8ada6ed`): check 4, `scoreable_origins` equals every calendar session in the window
+  whose target is persisted, read through `store.load_panel`. Checks 1 to 3 choose their own
+  origins, so none of them ran the function the variant changed.
+- Tool (`0bd958d`): the probe writes its JSON to a file instead of stdout, prints any stray
+  stdout, and reports `scoreable_origins`. The original `Extra data` crash did not recur and
+  nothing stray reached stdout, so its source is still unknown.
+
+**Reruns**, each with `--tests` set to all seven LG files, then wider where LG missed:
+
+| Variant | All seven LG checks | Wider run | Liveness |
+|---|---|---|---|
+| `variant_scoring` | **caught**: 4 failed, LG-2.1 check 4 at h=1, 5, 22, 66 | not needed | scoreable origins 1,507 to 1,495 |
+| `variant_date_literal` | **caught**: 1 failed, LG-2.2 | not needed | `har_levels`, `har_semilog` at 123 of 123 |
+| `variant_model_inputs` | **missed**: 107 passed | caught by `tests/test_recalibrated.py`, 5 failed, including `test_the_calibration_sample_never_contains_a_target_that_completed_after_the_origin[1]` | the probe's four models never read `target_as_of`, so it shows none |
+| `variant_isolation` | **missed**: 107 passed | whole suite: 23 failed, all in `tests/test_garch.py`, including `test_the_same_view_forecasts_the_same_number_twice` | `garch11_skewt` at 122 of 123; loss-series origins 123 to 24 |
+
+**What is left.**
+- `variant_model_inputs` mislabels `target_as_of` the same way in a run at `t` and a run at
+  `dev_end`, so LG-1.5's truncation comparison cannot see it. The recalibration tests, which
+  check the label against the origin, do. The leak class is guarded, outside the LG set.
+- `variant_isolation` is LG-1.4's recorded fit-time limit (`docs/leak-gap-checks-design.md`):
+  the hook wraps feature builds only. The suite noticed it through GARCH's determinism test,
+  which a state file that left repeat fits in one process unchanged would also pass. Closing it
+  is a separate, unscheduled story.
+- Result of the blind round after follow-up: of seven variants, five are caught by their own
+  check, and all seven by the whole suite. Seven plants is still not a detection rate.
