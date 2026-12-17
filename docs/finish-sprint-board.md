@@ -1,0 +1,80 @@
+# After Phase 6: the leftover work
+
+Phases 0–6 are complete; the holdout was scored once on 2026-12-14 (`docs/holdout-results.md`). This
+board covers what the user chose to finish afterwards, on 2026-12-15.
+
+**Run serially, one subagent at a time** (the user's choice: this is an 8 GB machine). Branch
+`agent/finish`, cut from `main` at `5011cb3`.
+
+**Standing constraints for every story:** never set `allow_holdout`, never read
+`VOLAB_HOLDOUT_UNLOCK`, never add `@pytest.mark.holdout`, do not extend the ratchet's `ALLOWED`. No
+evaluation run, walk-forward CLI run or agent sprint: each adds counted trials, so running one is the
+user's decision. Commit with explicit pathspecs.
+
+## Sprint F1: close the leak-gap sprint, plus two small fixes
+
+The LG stories' own rows stay on `docs/leak-gaps-sprint-board.md`; this board tracks order.
+
+| id | story | role | depends on | acceptance | state |
+|---|---|---|---|---|---|
+| F1-01 | LG-2.2: AST ban on date literals in model, walk-forward and scoring code, with its own allow-list | implementer | — | clean passes; fails with `author5`; documented as a lint, not a leak test | done `8c83411` (verified: passes clean, fails with `author5`; 0.4 s) |
+| F1-02 | `agent/sprintlog.py`'s `_append_event` writes through `volab.jsonl.append_text` (R235), keeping its fsync and serialise-first behaviour | implementer | — | a torn final line is followed by a parseable record; existing sprintlog tests pass | done `1a0b14e` (torn-tail test fails before, passes after) |
+| F1-03 | Replace the guard at `tests/test_truncation_equivalence.py:615` (no duplicate `(symbol, ts)` in curated bars), which cannot fail because curation already deduplicates, with a check that can | implementer | — | the new check fails on a planted second vintage | done `ea28a60` (reuses `vintage_violations`; fired on a planted later `as_of`) |
+| F1-04 | LG-3.1: exhaustive tiers in `tools/sweep_truncation.py --stage`; README corrections; decisions | implementer | F1-01 | each tier prints a count | done `6cc3cfa`, R238: all four stages identical; `views` at stride 100 and `load`'s exogenous series at stride 2 (full runs exceed the 10-minute cap), the rest exhaustive |
+| F1-05a | LG-3.2 part 1: whole suite on a clean tree, timed | manager | F1-04 | passes | done: 3,191 passed in 12m17s at `658cfae` (8 GB machine) |
+| F1-05b | LG-3.2 part 2: each check fails with its witness plant, in a throwaway clone with sealed data removed (`tools/score_leak_plants.py`) | delivery-auditor | F1-05a | every check fails with its witness; recorded as confirmation, not a detection rate | done (`1593290`, tool `1671152`): 8 of 9 witness×check runs fail their check as expected. `blind1` (LG-1.1) would not apply: R236 changed `curate.py` after it was written; F1-05c's fresh curate variant stands in for it. Build reported 5,222 partitions differing from the real store = exactly its 2,087 curated + 3,135 feature partitions dated after `dev_end` (reveal writes), pruned in the clone by design |
+| F1-05c | LG-3.2 part 3: one plant variant per check, written by an author who has not read the checks, then scored | fresh author, then delivery-auditor | F1-05b | each check fails with at least one variant | done with findings (`46dde6a`, `c7756f8`): 3 caught (curate, load, targets), 3 missed (isolation, scoring, date lint), 1 void (model inputs: probe crash). Follow-up: F1-05d (Dhruv chose the recommended set 2026-12-17) |
+| F1-05d | F1-05c follow-up: close the date-lint and scoring gaps, fix the probe, rescore `variant_model_inputs`, rerun the misses on all seven checks, record LG-1.4's fit-time limit | manager | F1-05c | lint and LG-2.1 each fail with their variant; model_inputs scored; reruns recorded | done (`19f4139`, `8ada6ed`, `0bd958d`, `1404d6d`, R240): scoring and date-literal now caught by their own checks; model_inputs caught by `test_recalibrated.py` and isolation by `test_garch.py`, outside LG; LG-1.4 fit-time gap recorded, not closed. Clone baseline 3,196 passed at `0bd958d` |
+
+## Sprint F2: build A (matched implied-vol indices)
+
+Design and plan: `docs/superpowers/specs/2026-12-05-matched-implied-vol-indices-design.md` and
+`docs/superpowers/plans/2026-12-05-matched-implied-vol-indices.md` (branch `agent/matched-iv`,
+`6c96381`). **Build only.** Running the new cohorts is the user's decision.
+
+| id | story | role | depends on | state |
+|---|---|---|---|---|
+| F2-01 | Plan task 1: VXN, RVX and VIX3M through ingest, curate and load | implementer | F1 closed | todo |
+| F2-02 | Plan task 2: four feature columns, kept out of the agent vocabulary | implementer | F2-01 | todo |
+| F2-03 | Plan task 3: the contestant `har_rv_iv_own` and its cohorts | implementer | F2-02 | todo |
+| F2-04 | Plan task 4: real data, byte identity, records | implementer | F2-03 | todo |
+
+## Sprint F4: build B1 (option-implied variance)
+
+Design: `docs/superpowers/specs/2026-12-15-option-implied-variance-b1-design.md`, **approved 2026-12-15**. Builds after F2.
+
+| id | story | role | depends on | state |
+|---|---|---|---|---|
+| F4-00 | Write B1's implementation plan | manager | design approved | done: `docs/superpowers/plans/2026-12-15-option-implied-variance-b1.md`; approved by Dhruv 2026-12-17 ("Plan looks right") |
+| F4-01 | Plan task 1 (B1-1): clone the mirror, manifest, coverage report. **Hard stop for Dhruv's h=1 decision** | implementer | F2 merged | todo |
+| F4-02 | Plan task 2: the MFIV calculation on synthetic chains | implementer | F4-01 decided | todo |
+| F4-03 | Plan task 3: derive, keep out of git, ingest (with `DTB3`) | implementer | F4-02 | todo |
+| F4-04 | Plan task 4: feature columns and `har_rv_mfiv` | implementer | F4-03 | todo |
+| F4-05 | Plan task 5: real data, byte identity, records, stop | implementer | F4-04 | todo |
+
+## Sprint F3: drafts for the user
+
+| id | story | role | state |
+|---|---|---|---|
+| F3-01 | Research the Nasdaq, Cboe and FRED terms on republishing raw data; the user decides | researcher | done: `docs/data-provider-terms.md`. 2026-12-15: the user leans private, but held the switch after hearing the cost (Actions minutes and branch protection on GitHub Free); the repo stays public for now |
+| F3-02 | Draft the paper from the committed record | writer | todo |
+| F3-03 | Draft the softened LinkedIn post; the user publishes | writer | todo |
+
+## B: option-chain study
+
+A design conversation with the user, not an agent story. **Decided 2026-12-15: exploratory, on 2016–2025 only.** The 2026 holdout is spent and the candidate data ends in Dec 2025, so B makes no confirmatory claim. **Data, decided 2026-12-15:** the `anahatsingh-ui/options-dataset-hist` mirror of Philipp Dubach's MIT dataset (EOD chains for SPY, QQQ and IWM with bid/ask, volume and OI, 4:00 pm ET snapshot; the original went offline in 2026). Kept out of git; nothing is downloaded until B's design is approved.
+
+## Workstreams (master session, 2026-12-17)
+
+Dhruv asked for the remaining items to run at once, as app side sessions each running dev-team in
+workstream mode and reporting to this (master) session. He waived the 8 GB serial rule for this push.
+This board stays the master board; each workstream keeps `.master/<WS>/SPRINT_BOARD.md` and
+`REPORTS.md` on its own branch. Decision-log numbers are split to avoid collisions: master
+R240-R249, WS-A R250-R259, WS-B R260-R269, WS-C R270-R279.
+
+| WS | Goal | Where | Owned paths | Depends on | Status |
+|----|------|-------|-------------|------------|--------|
+| master | F1-05d, then the `agent/finish` PR | `vol-lab-phase5`, `agent/finish` | this board, `tests/test_no_date_literals.py`, `tests/test_scoring_accounting.py`, `tools/score_leak_plants.py`, `docs/leak-*.md`, `docs/superpowers/phase5-decisions.md` (R240-R249) | none | F1-05d done; PR next |
+| WS-A | F2: build A (matched IV), merge `origin/main` first, PR not merged | `vol-lab-matched-iv`, `agent/matched-iv` | the A plan's files | none | starting |
+| WS-B | F3-02 paper draft and F3-03 softened LinkedIn draft | new worktree from `agent/finish` | `docs/paper.md`, `docs/paper/`, `../linkedin-posts-softened.md` (outside git) | none | starting |
+| WS-C | F4: B1-1 up to its stops, B1-2 meanwhile; B1-3 onward only after A merges | `vol-lab-phase5/.claude/worktrees/ws-c-mfiv`, `agent/ws-c-mfiv` | B1 plan task 1 and 2 files | F2 merged, for B1-3 onward | starting |

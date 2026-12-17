@@ -44,12 +44,13 @@ from __future__ import annotations
 
 import datetime as dt
 import functools
+import os
 from collections.abc import Sequence
 
 import pandas as pd
 import pytest
 import real_panel
-from cutoff_rules import KINDS, choose
+from cutoff_rules import KINDS, TALLY, choose
 from vintage_rules import vintage_violations
 
 import volab.panel as panel_module
@@ -70,6 +71,8 @@ from volab.store import load_panel
 
 LARGEST_MOVES = 10
 STRIDE = 25
+# Opt-in sweep of every session in the dev window; ``tools/sweep_truncation.py --stage load``.
+EXHAUSTIVE_ENV = "VOLAB_LOAD_EXHAUSTIVE"
 
 # Dataset name as the raw tier and the vintage rule know it.
 _VINTAGE_NAME = {BARS_DATASET: "nasdaq_bars", FRED_DATASET: "fred"}
@@ -158,6 +161,7 @@ def _cutoffs(
         last=settings.splits.dev_end,
         moves=LARGEST_MOVES,
         stride=STRIDE,
+        exhaustive=bool(os.environ.get(EXHAUSTIVE_ENV)),
     )
 
 
@@ -204,6 +208,7 @@ def test_load_exogenous_at_t_equals_the_dev_end_read_up_to_t(
             if difference is not None:
                 disagreements.append(f"{series} {kind} {day}: {difference}")
 
+    TALLY.append((f"load {series}", len({d for ds in by_kind.values() for d in ds}), disagreements))
     assert not disagreements, (
         f"load_exogenous at t differs from the dev_end read up to t at {len(disagreements)} "
         f"cutoff(s), so a loaded row depends on data after its own cutoff; "
@@ -243,6 +248,7 @@ def test_load_curated_panel_at_t_equals_the_dev_end_read_up_to_t(
             if difference is not None:
                 disagreements.append(f"{symbol} {kind} {day}: {difference}")
 
+    TALLY.append((f"load panel {symbol}", len(set().union(*by_kind.values())), disagreements))
     assert not disagreements, (
         f"load_curated_panel at t differs from the dev_end read up to t at {len(disagreements)} "
         f"cutoff(s), so a loaded row depends on data after its own cutoff; "

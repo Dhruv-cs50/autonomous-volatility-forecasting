@@ -1,0 +1,17 @@
+diff --git a/src/volab/features/targets.py b/src/volab/features/targets.py
+index 995f559..ae3cb95 100644
+--- a/src/volab/features/targets.py
++++ b/src/volab/features/targets.py
+@@ -147,7 +147,11 @@ def build_targets(
+     rows["_day"] = days
+     rows[name] = [forward.get(day) for day in days]
+     rows = rows[rows[name].notna()].sort_values("_day")
+-    realised = [nth_session_after(calendar, day, horizon) for day in rows["_day"]]
++    # ``nth_session_after`` already steps one session past ``day``, so the window's last return
++    # sits ``horizon - 1`` further on; a one-session horizon has no further step to take.
++    # LEAK PLANT variant_targets
++    stamp_lag = horizon - 1 or horizon
++    realised = [nth_session_after(calendar, day, stamp_lag) for day in rows["_day"]]
+     ingested = dict(zip(days, panel["ingested_at"], strict=True))
+ 
+     out = pd.DataFrame(

@@ -53,12 +53,13 @@ from __future__ import annotations
 import datetime as dt
 import functools
 import math
+import os
 
 import numpy as np
 import pandas as pd
 import pytest
 import real_panel
-from cutoff_rules import KINDS, choose
+from cutoff_rules import KINDS, TALLY, choose
 
 from volab.errors import DatasetNotFound
 from volab.features.__main__ import _target_panel
@@ -69,6 +70,8 @@ from volab.sessions import get_calendar, sessions_between
 
 LARGEST_MOVES = 6
 STRIDE = 20
+# Opt-in sweep of every session in the dev window; ``tools/sweep_truncation.py --stage targets``.
+EXHAUSTIVE_ENV = "VOLAB_TARGETS_EXHAUSTIVE"
 REL_TOL = 1e-9
 INGESTED = dt.datetime(2025, 1, 1, tzinfo=dt.UTC)
 
@@ -118,6 +121,7 @@ def _cutoffs(symbol: str) -> dict[str, list[dt.date]]:
         last=settings.splits.dev_end,
         moves=LARGEST_MOVES,
         stride=STRIDE,
+        exhaustive=bool(os.environ.get(EXHAUSTIVE_ENV)),
     )
 
 
@@ -164,6 +168,7 @@ def test_build_targets_at_t_equals_the_full_build_up_to_t(symbol: str) -> None:
 
     swept: dict[str, set[dt.date]] = {kind: set() for kind in KINDS}
     disagreements: list[str] = []
+    pairs = 0
     for kind, days in by_kind.items():
         for day in days:
             cut = _target_panel(_cut(bars, day), settings)
@@ -174,12 +179,14 @@ def test_build_targets_at_t_equals_the_full_build_up_to_t(symbol: str) -> None:
                 if actual.empty and expected.empty:
                     continue
                 compared = True
+                pairs += 1
                 difference = _difference(actual, expected, horizon)
                 if difference is not None:
                     disagreements.append(f"{symbol} h{horizon} {kind} {day}: {difference}")
             if compared:
                 swept[kind].add(day)
 
+    TALLY.append((f"targets {symbol} (cutoff, horizon) pairs", pairs, disagreements))
     assert not disagreements, (
         f"build_targets at t differs from the full build up to t at {len(disagreements)} "
         f"(cutoff, horizon) pair(s), so a target stamped as known by t depends on bars after t; "

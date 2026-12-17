@@ -17,7 +17,7 @@ it is *scored against* instead, and the nearest existing tests did not fire:
   together; ``test_model_input_truncation`` (LG-1.5) compares the ``TrainingView``, never the
   outcome.
 
-**Three checks**, on SPY's real development store, read at ``dev_end`` and never past it
+**Four checks**, on SPY's real development store, read at ``dev_end`` and never past it
 (``allow_holdout`` is never set and nothing is written):
 
 1. For every horizon in ``HORIZONS``, every outcome ``evaluate`` records
@@ -30,6 +30,9 @@ it is *scored against* instead, and the nearest existing tests did not fire:
 3. Metamorphic: multiplying a few typical outcomes by 1e6 (positive and finite still) leaves the
    origin set ``loss_series`` scores unchanged. Typical ones, not the largest: an outlier filter
    has already removed the largest, and scaling them again would move nothing.
+4. ``scoreable_origins`` on the ``load_for`` targets equals every calendar session in the
+   window whose target is persisted: origin selection drops nothing the store holds (F1-05c's
+   ``variant_scoring`` dropped the top 0.5% there, and checks 1 to 3 choose their own origins).
 
 Checks 2 and 3 run on a hand-built ``Evaluation`` whose **outcomes are real** (every persisted h=1
 target) and whose **forecasts are synthetic** (the previous session's outcome, and a constant that
@@ -63,7 +66,7 @@ from volab.errors import DatasetNotFound
 from volab.features.targets import HORIZONS, target_column, targets_dataset
 from volab.panel import KEYS
 from volab.paths import Tier
-from volab.sessions import get_calendar
+from volab.sessions import get_calendar, sessions_between
 from volab.walkforward import LOSSES, Evaluation, OriginResult
 
 SYMBOL = "SPY"
@@ -242,3 +245,29 @@ def test_scaling_typical_outcomes_up_leaves_the_scored_origins_unchanged(horizon
             f"h{horizon} {loss}: scaling the outcomes at {sorted(chosen)} by {SCALE:g} changed "
             f"the scored origins; dropped {sorted(set(before) - set(after))}"
         )
+
+
+@pytest.mark.parametrize("horizon", HORIZONS)
+def test_scoreable_origins_are_every_session_with_a_persisted_target(horizon: int) -> None:
+    """Check 4 (F1-05c): origin selection drops nothing the store holds.
+
+    ``variant_scoring`` dropped origins above a whole-sample 99.5th percentile inside
+    ``scoreable_origins``. Checks 1 to 3 pick their own origins, so none of them ran it.
+    """
+    settings = real_panel.settings()
+    persisted = _persisted(horizon)
+    _, targets = real_panel.load_for(SYMBOL, horizon)
+    first, last = persisted.index[0], settings.splits.dev_end
+    expected = [
+        day
+        for day in sessions_between(get_calendar(settings), first, last)
+        if day in persisted.index
+    ]
+    # The premise: the window holds the largest persisted target, where a filter would bite.
+    assert persisted.idxmax() in expected
+    chosen = wf.scoreable_origins(settings, targets, first=first, last=last)
+    dropped = sorted(set(expected) - set(chosen))
+    assert chosen == expected, (
+        f"{SYMBOL} h{horizon}: scoreable_origins holds {len(chosen)} of {len(expected)} "
+        f"sessions with a persisted target; dropped {dropped[:5]}"
+    )

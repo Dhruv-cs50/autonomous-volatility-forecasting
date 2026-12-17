@@ -79,6 +79,7 @@ import dataclasses
 import datetime as dt
 import functools
 import json
+import os
 import pickle
 import subprocess
 import sys
@@ -89,7 +90,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import real_panel
-from cutoff_rules import choose
+from cutoff_rules import TALLY, choose
 from isolated_views import (
     EXIT_REFUSED,
     UNLOCK_VARIABLE,
@@ -115,6 +116,8 @@ from volab.sessions import get_calendar, nth_session_after
 HORIZONS_UNDER_TEST = (1, 5, 22, 66)
 LARGEST_MOVES = 1
 STRIDE = 2
+# Opt-in sweep of every session in the dev window; ``tools/sweep_truncation.py --stage views``.
+EXHAUSTIVE_ENV = "VOLAB_VIEWS_EXHAUSTIVE"
 MINIMUM_TRAINING = 250
 BIG_MOVE = 0.03
 REPO = Path(__file__).resolve().parent.parent
@@ -191,6 +194,7 @@ def _cutoffs(symbol: str) -> dict[str, list[dt.date]]:
         last=settings.splits.dev_end,
         moves=LARGEST_MOVES,
         stride=STRIDE,
+        exhaustive=bool(os.environ.get(EXHAUSTIVE_ENV)),
     )
 
 
@@ -524,6 +528,13 @@ def test_the_views_at_t_equal_the_views_from_a_run_whose_dev_end_is_t(symbol: st
                 else:
                     skipped_agreed += 1
 
+    TALLY.append(
+        (
+            f"views {symbol} (horizon, origin) pairs",
+            len(HORIZONS_UNDER_TEST) * sum(len(days) for days in by_kind.values()),
+            disagreements,
+        )
+    )
     assert not disagreements, (
         f"{len(disagreements)} (horizon, origin) pair(s) were handed a different view, or a "
         f"different skip, by a run that ends at t and a run that reads on to dev_end, so what a "

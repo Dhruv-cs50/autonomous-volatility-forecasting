@@ -23,13 +23,13 @@ with a new property.
 | Story | Goal | Witness | Role | Depends on | Acceptance | State |
 |---|---|---|---|---|---|---|
 | LG-2.1 | Scoring accounting: outcome equals the persisted target; `loss_series` origins equal `comparable`; scaling outcomes up keeps the origin set | `blind5`, `blind4` outcomes | implementer | — | clean passes; fails with each witness | done `486355a`; review fixes `77990b7` (every horizon, whole series): `blind5` and its two variants fail checks 2 and 3, `blind4` and its h>1 variant fail check 1 |
-| LG-2.2 | AST ban on date literals in model, walk-forward and scoring code, with its own allow-list (not the ratchet's) | `author5` | implementer | — | clean passes; fails with `author5`; documented as a lint, not a leak test | todo |
+| LG-2.2 | AST ban on date literals in model, walk-forward and scoring code, with its own allow-list (not the ratchet's) | `author5` | implementer | — | clean passes; fails with `author5`; documented as a lint, not a leak test | done (8c83411) |
 
 ## Sprint LG-3: tools, records and acceptance · NOT STARTED
 
 | Story | Goal | Role | Depends on | Acceptance | State |
 |---|---|---|---|---|---|
-| LG-3.1 | `sweep_truncation.py --stage {curate,load,targets,views}` exhaustive tiers; README corrections; decisions R234 onwards | implementer | LG-1, LG-2 | each tier prints a count; README states SPY-only default and pre-load blind spot | todo |
+| LG-3.1 | `sweep_truncation.py --stage {curate,load,targets,views}` exhaustive tiers; README corrections; decisions R234 onwards | implementer | LG-1, LG-2 | each tier prints a count; README states SPY-only default and pre-load blind spot | done (6cc3cfa); R238 |
 | LG-3.2 | Acceptance: whole suite clean with measured time delta; each witness rescored; a variant per check written after it exists, by an author who has not read it | controller + delivery-auditor | LG-3.1 | results recorded as confirmation, not as a detection rate | todo |
 
 ## Per-commit time budget

@@ -57,12 +57,14 @@ import pandas as pd
 import pytest
 import real_panel
 from forward_scan import _forward_looks
+from vintage_rules import vintage_violations
 
 import volab.features.build as build_module
 from volab.config import Settings, load_settings
 from volab.errors import DatasetNotFound
 from volab.features.build import build_features
 from volab.identity import first_difference
+from volab.ingest.curate import BARS_DATASET
 from volab.panel import as_of_dates, truncate
 from volab.sessions import get_calendar, session_close_utc, sessions_between
 
@@ -599,8 +601,8 @@ def test_the_truncated_panel_is_what_the_store_would_have_handed_over(real: Real
     A post-load slice equals ``load_panel(end=cutoff)`` only while no key carries several
     vintages: the store keeps the latest vintage at or before ``end``, where a slice would drop a
     revised row instead of falling back to its earlier one. Measured true today -- no
-    ``(symbol, ts)`` duplicate exists in any curated dataset -- and pinned here so that the day
-    curated starts carrying revisions this fails instead of quietly becoming false.
+    curated row carries a later vintage than its first publication -- and pinned here so that the
+    day curated starts carrying revisions this fails instead of quietly becoming false.
 
     Compared against a *freshly read* bars panel rather than against the assembled one. The
     assembly concatenates the exogenous series, which carry no ``has_distribution``, so the
@@ -612,9 +614,14 @@ def test_the_truncated_panel_is_what_the_store_would_have_handed_over(real: Real
     from volab.panel import load_bars
 
     bars = real.panel[real.panel["symbol"] == "SPY"]
-    assert not bars.duplicated(["symbol", "ts"]).any(), (
-        "curated bars now carry more than one vintage per key; truncate() can no longer stand in "
-        "for a store read and the walk-forward must re-read per cutoff instead"
+    # Not ``bars.duplicated(["symbol", "ts"])``: curation keeps one row per key, so that cannot
+    # fail. A revision shows as a surviving row whose ``as_of`` is later than its first publication.
+    violations = vintage_violations(
+        bars, dataset=BARS_DATASET, symbol="SPY", settings=real.settings
+    )
+    assert not violations, (
+        "curated bars now carry a later-vintage row; truncate() can no longer stand in for a "
+        f"store read and the walk-forward must re-read per cutoff instead; first: {violations[0]}"
     )
     whole = load_bars(real.settings, "SPY", end=real.settings.splits.dev_end)
     for cutoff in sorted(awkward_cutoffs(real).values())[-3:]:

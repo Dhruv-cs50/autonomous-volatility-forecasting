@@ -23,6 +23,7 @@ check can assert that each kind contributed at least one cutoff it actually swep
 from __future__ import annotations
 
 import datetime as dt
+import os
 from collections.abc import Iterable, Sequence
 
 import pandas as pd
@@ -37,6 +38,14 @@ KINDS: tuple[str, ...] = (
     "first_session",
     "strided",
 )
+
+
+# Thins the exhaustive set for ``tools/sweep_truncation.py --stage ... --stride N``.
+STRIDE_ENV = "VOLAB_SWEEP_STRIDE"
+
+# ``(label, compared, disagreements)`` appended by each stage's sweep, so ``--stage`` can print a
+# count from the very test code that asserts it.
+TALLY: list[tuple[str, int, list[str]]] = []
 
 
 def _tidy(days: Iterable[dt.date]) -> list[dt.date]:
@@ -127,12 +136,16 @@ def choose(
     last: dt.date,
     moves: int = 10,
     stride: int = 25,
+    exhaustive: bool = False,
 ) -> dict[str, list[dt.date]]:
     """Every rule's cutoffs for one series, by kind, none later than ``last``.
 
     ``values`` is indexed by date and holds the series' raw numbers. Cutoffs before the series'
     first session are dropped: a stage has nothing to curate there, so sweeping them proves
     nothing. A cutoff is a session of the calendar.
+
+    ``exhaustive`` replaces the strided sample with every session from the first to ``last``,
+    thinned to every ``VOLAB_SWEEP_STRIDE``-th (default 1, so none) for a documented reduced run.
     """
     days = sorted(values.index)
     first = days[0]
@@ -145,7 +158,9 @@ def choose(
         "half_days": half_days(calendar, first, last),
         "around_closures": around_closures(calendar, first, last),
         "first_session": first_session(list(on_sessions.index)),
-        "strided": strided(sessions, stride),
+        "strided": sessions[:: int(os.environ.get(STRIDE_ENV, "1"))]
+        if exhaustive
+        else strided(sessions, stride),
     }
     return {
         kind: [d for d in chosen if first <= d <= last and d in session_set]

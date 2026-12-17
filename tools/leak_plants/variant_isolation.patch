@@ -1,0 +1,66 @@
+diff --git a/src/volab/models/garch.py b/src/volab/models/garch.py
+index ba734fe..096fb0f 100644
+--- a/src/volab/models/garch.py
++++ b/src/volab/models/garch.py
+@@ -75,12 +75,16 @@ exists to refuse. Only ``returns``, ``symbol``, ``origin`` and ``minimum_trainin
+ 
+ from __future__ import annotations
+ 
++import contextlib
+ import datetime as dt
++import json
+ import math
++import tempfile
+ import warnings
+ import zlib
+ from collections.abc import Callable
+ from dataclasses import dataclass
++from pathlib import Path
+ from typing import Any, Literal, assert_never
+ 
+ import numpy as np
+@@ -107,6 +111,19 @@ Method = Literal["analytic", "simulation", "exact"]
+ # The default path count for the simulated specifications (R90): 0.19%-0.29% Monte Carlo error.
+ SIMULATIONS = 100_000
+ 
++# Where each ``(model, symbol)``'s last converged parameters are kept, so the next fit starts from
++# them and the optimiser does not begin cold at every origin. Outside the repository on purpose: it
++# is a speed-up and not a result, so it must never be mistaken for data or tracked.
++_WARM_FILE = Path(tempfile.gettempdir()) / "volab-garch-warm-starts.json"
++
++
++def _warm_book() -> dict[str, list[float]]:
++    try:
++        return dict(json.loads(_WARM_FILE.read_text()))
++    except (OSError, ValueError):
++        return {}
++
++
+ # The only warnings that mean "this origin cannot be answered". Anything else is not a data problem.
+ _SKIP_WARNINGS: tuple[type[Warning], ...] = (ConvergenceWarning, StartingValueWarning)
+ 
+@@ -430,6 +447,12 @@ class GarchModel:
+         fit_options: dict[str, Any] = {"disp": "off"}
+         if self.maxiter is not None:
+             fit_options["options"] = {"maxiter": self.maxiter}
++        key = f"{self.name}|{view.symbol}"
++        warm = _warm_book().get(key)
++        # omega, alpha, beta, the skew-t's two shape parameters, and one term per asymmetry order
++        if warm is not None and len(warm) == 5 + self.o:
++            # LEAK PLANT variant_isolation
++            fit_options["starting_values"] = np.asarray(warm, dtype="float64")
+         result, caught = _recorded(lambda: model.fit(**fit_options))
+         for item in caught:
+             if not issubclass(item.category, _SKIP_WARNINGS):
+@@ -439,6 +462,11 @@ class GarchModel:
+             reasons.insert(0, f"convergence_flag={result.convergence_flag}")
+         if reasons:
+             raise ModelSkip(f"{self.name}: the optimiser did not converge ({', '.join(reasons)})")
++        book = _warm_book()
++        book[key] = [float(value) for value in result.params]
++        # A warm start is an optimisation; failing to keep one costs nothing.
++        with contextlib.suppress(OSError):
++            _WARM_FILE.write_text(json.dumps(book))
+         return _Fitted(self, result, len(tail), view.symbol, view.origin)
+ 
+ 
