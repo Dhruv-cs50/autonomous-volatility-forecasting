@@ -194,6 +194,98 @@ def test_missing_mandatory_column_raises_schema_error(synthetic_store) -> None:
         load_panel("bars_daily", end=DEV_DAY, settings=synthetic_store.settings)
 
 
+def _har_row(day: dt.date, *, newer_schema: bool) -> pd.DataFrame:
+    """One ``har_daily`` row; the newer schema carries one payload column the older one lacks."""
+    row = {
+        "symbol": ["SPY"],
+        "ts": [dt.datetime(day.year, day.month, day.day, tzinfo=dt.UTC)],
+        "as_of": [day],
+        "ingested_at": [dt.datetime(2025, 1, 1, tzinfo=dt.UTC)],
+        "rv_h1": [1.0],
+    }
+    if newer_schema:
+        row["iv_own_h22"] = [2.0]
+    return pd.DataFrame(row)
+
+
+@pytest.mark.parametrize("older_first", [True, False], ids=["older-first", "newer-first"])
+def test_a_scope_mixing_two_schemas_reads_every_row(synthetic_store, older_first: bool) -> None:
+    """A feature set that gains a column must stay readable across the files written before it.
+
+    Step 5 reads every partition in scope whatever ``end`` is, so a column added to a feature
+    set meets the older files at once. Without union-by-name DuckDB either raised (newer file
+    first in path order) or dropped the new column from every row (older file first), whatever
+    ``end`` or ``columns`` asked for. Both orders: the paths are sorted, so the date decides.
+    """
+    older_day, newer_day = (DEV_DAY - DAY, DEV_DAY) if older_first else (DEV_DAY, DEV_DAY - DAY)
+    for day, newer in ((older_day, False), (newer_day, True)):
+        store.write_features(
+            _har_row(day, newer_schema=newer),
+            feature_set="har_daily",
+            symbol="SPY",
+            as_of=day,
+            settings=synthetic_store.settings,
+        )
+
+    frame = load_panel(
+        "har_daily", end=DEV_DAY, tier=Tier.FEATURES, settings=synthetic_store.settings
+    )
+
+    assert list(frame.columns) == [*MANDATORY_COLUMNS, "rv_h1", "iv_own_h22"]
+    assert list(frame["rv_h1"]) == [1.0, 1.0]
+    # Rows come back sorted by ts, so the earlier day is first.
+    expected = [None, 2.0] if older_first else [2.0, None]
+    assert [None if pd.isna(v) else v for v in frame["iv_own_h22"]] == expected
+
+    narrow = load_panel(
+        "har_daily",
+        end=DEV_DAY,
+        columns=["as_of", "rv_h1"],
+        tier=Tier.FEATURES,
+        settings=synthetic_store.settings,
+    )
+    assert len(narrow) == 2
+
+
+@pytest.mark.parametrize("missing_first", [True, False], ids=["missing-first", "missing-last"])
+def test_a_file_missing_as_of_in_a_mixed_scope_is_still_refused(
+    synthetic_store, missing_first: bool
+) -> None:
+    """Union-by-name reads a column a file lacks as null; for ``as_of`` step 8 then refuses.
+
+    The seal's evidence that reading mixed schemas did not open a gap: a file without ``as_of``
+    beside files with it cannot have its rows placed on the timeline, so the read is refused.
+    """
+    missing_day, intact_day = (
+        (DEV_DAY - DAY, DEV_DAY) if missing_first else (DEV_DAY, DEV_DAY - DAY)
+    )
+    synthetic_store.write("bars_daily", "SPY", [missing_day], drop_columns=("as_of",))
+    synthetic_store.write("bars_daily", "SPY", [intact_day])
+
+    with pytest.raises(HoldoutViolation, match="null as_of"):
+        load_panel("bars_daily", end=DEV_DAY, settings=synthetic_store.settings)
+
+
+@pytest.mark.parametrize("missing_first", [True, False], ids=["missing-first", "missing-last"])
+@pytest.mark.parametrize("column", ["symbol", "ts", "ingested_at"])
+def test_a_file_missing_another_mandatory_column_in_a_mixed_scope_is_refused(
+    synthetic_store, column: str, missing_first: bool
+) -> None:
+    """Union-by-name must not turn a corrupt file into rows with a null key column.
+
+    Before it, such a file failed the read in either order (a DuckDB schema error, or step 6);
+    a null in any mandatory column is now refused next to step 8, so it still does.
+    """
+    missing_day, intact_day = (
+        (DEV_DAY - DAY, DEV_DAY) if missing_first else (DEV_DAY, DEV_DAY - DAY)
+    )
+    synthetic_store.write("bars_daily", "SPY", [missing_day], drop_columns=(column,))
+    synthetic_store.write("bars_daily", "SPY", [intact_day])
+
+    with pytest.raises(SchemaError, match=f"1 row\\(s\\) with a null {column}"):
+        load_panel("bars_daily", end=DEV_DAY, settings=synthetic_store.settings)
+
+
 def test_null_as_of_raises_holdout_violation(synthetic_store) -> None:
     synthetic_store.write("bars_daily", "SPY", [DEV_DAY], as_of=lambda d: None)
 
