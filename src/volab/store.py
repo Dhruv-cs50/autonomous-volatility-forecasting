@@ -15,9 +15,10 @@ The checks run in a fixed order, because which error surfaces first is part of t
 
 0. a passed ``Settings`` whose ``dev_end`` is later than the repository's, 1. unknown symbols,
 2. a reversed window, 3. the holdout boundary -- before any filesystem access, 4. no matching
-files, 5. the read, 6. absent columns, 7. a naive ``ts``, 8. a null ``as_of``, 9. partition
-consistency, 10. the point-in-time filter, the irreducible-duplicate check and deduplication,
-11. an empty result, 12. the post-filter ``as_of`` assertion, 13. the audit line.
+files, 5. the read, 6. absent columns, 7. a naive ``ts``, 8. a null ``as_of``, then a null in
+any other mandatory column, 9. partition consistency, 10. the point-in-time filter, the
+irreducible-duplicate check and deduplication, 11. an empty result, 12. the post-filter ``as_of``
+assertion, 13. the audit line.
 
 Past ``dev_end`` the refusal is a function of this checkout's HEAD as well as of the arguments and
 the store: step 3 asks git whether a completed reveal record is committed, so the same call can be
@@ -172,9 +173,15 @@ def _scan_connection() -> duckdb.DuckDBPyConnection:
 
 
 def _scan(patterns: list[str]) -> pd.DataFrame:
-    """Read every row under ``patterns``, with the Hive ``date`` partition value attached."""
+    """Read every row under ``patterns``, with the Hive ``date`` partition value attached.
+
+    By name, so a scope whose files predate a column added to their dataset reads that column as
+    null for their rows, instead of raising or dropping it from every row by file order (R241).
+    Step 5 reads every partition whatever ``end`` is, so old and new files always meet here. A
+    file missing ``as_of`` reads it as null too, which step 8 refuses.
+    """
     relation = _scan_connection().sql(
-        "SELECT * FROM read_parquet($patterns, hive_partitioning := true)",
+        "SELECT * FROM read_parquet($patterns, hive_partitioning := true, union_by_name := true)",
         params={"patterns": patterns},
     )
     return relation.df()
@@ -768,6 +775,15 @@ def load_panel(
                 f"{tier.value}/{dataset} has {null_as_of} row(s) with a null as_of; "
                 "point-in-time filtering cannot be verified"
             )
+        # The other key columns get the same refusal as a data fault: the by-name read (R241)
+        # fills a column a file lacks with nulls, and a row without its key cannot be placed.
+        for name in _REQUIRED_COLUMNS:
+            nulls = int(frame[name].isna().sum())
+            if nulls:
+                raise SchemaError(
+                    f"{tier.value}/{dataset} has {nulls} row(s) with a null {name}; "
+                    "a row must carry every mandatory column"
+                )
 
         # 9. Assertion e1, BEFORE the filter: a row whose as_of contradicts its own partition
         #    means the store is corrupt. Filtering first would discard the evidence and report

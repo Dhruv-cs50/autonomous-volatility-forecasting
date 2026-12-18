@@ -1798,6 +1798,54 @@ session's range for this push (`docs/finish-sprint-board.md`).
 
 Results and commits: `docs/leak-plant-round.md`, "Follow-up (F1-05d)".
 
+## R241 — `_scan` reads by name, so a dataset that gains a column stays readable across older files
+
+Dhruv chose "union_by_name, own PR (Recommended)" on 2026-12-17, after WS-A found the hazard. `git
+grep` for R241 across every local and remote ref found no use; R240-R249 are the master session's
+range.
+
+**The fault.** `_scan` read `read_parquet($files, hive_partitioning := true)`, which takes the first
+file's schema as the scan's. Step 5 reads every partition in scope whatever `end` is (step 9 needs
+the rows the window excludes), so a column added to a dataset always meets the files written before
+it. Build A adds four columns to `har_daily` (37 to 41). In a scope holding both schemas the read
+either **raised** `schema mismatch in glob` (newer file first in path order) or **silently dropped**
+the new columns from every row (older file first), whatever `end` or `columns` asked for. The main
+store holds 209 old-schema `har_daily` partitions per symbol past `dev_end`, written by the reveal,
+so its first `features build` after A would have broken every `har_daily` read there.
+
+**The change.** `union_by_name := true` in `_scan`'s SQL, and the null-key refusal below. An older
+file reads a payload column it lacks as null for its rows.
+
+**What the seal still refuses, and how that was checked.** Both parts sit after the step 3 boundary
+test and after the audit opens, so which `end` is refused and which reads are audited is untouched;
+`tests/test_store_seal.py`, `tests/test_holdout_scan.py` and
+`test_holdout_guard_raises_before_touching_filesystem` pass unchanged. Step 9 rests on DuckDB
+preferring the Hive `date` value to a file column of that name; with union-by-name in DuckDB 1.5.6,
+`test_hive_partition_value_wins_over_a_same_named_file_column` still passes. A file missing `as_of`
+beside files that have it now reads `as_of` as null, which step 8 refuses (`HoldoutViolation`);
+before, it was refused as a DuckDB error or a step 6 `SchemaError` depending on file order. A new
+test pins it in both orders.
+
+**A null key is refused, not filled.** By-name reading would also read a file missing `ts`, `symbol`
+or `ingested_at` beside files that carry it as nulls in that column, where before the read failed in
+either order. The master session ruled on 2026-12-17 to close that rather than accept it, extending
+this change from `_scan` to one check in `load_panel`: right after step 8, a null in any mandatory
+column (and the partition `date`) raises `SchemaError` naming the column and the count. `as_of`
+keeps its own step 8 refusal (`HoldoutViolation`). A new test drops each of the three columns from
+one file beside an intact one, in both orders, and is refused. The check also refuses a null written
+into one of those columns in a single-schema file, which used to pass; no table in the real store
+holds one (below). Columns outside the mandatory set, such as the four build A adds, still read as
+null for older files, which is the point of the change.
+
+**Real-data identity.** The phase 5 store's partitions dated on or before `dev_end` (78,716 files,
+none later) were cloned into a scratch `data/`. Every persisted table, per symbol and per dataset
+across its symbols (48 reads, 78,730 rows), was read through `load_panel` before and after, with
+union-by-name and the null-key check both in place: 47 frames identical by
+`assert_frame_equal(check_exact=True)` plus column order and dtypes. The 48th, raw `cboe_vix` across
+all four series, raised `schema mismatch` before (VVIX has no OHLC) and reads after; no caller reads
+raw `cboe_vix` across series. Peak memory over the sweep was unchanged (1.4-1.6 GB both ways); time
+rose from about 21 s to 26 s, the cost of reading every footer first.
+
 ## R250 — matched implied-vol indices (VXN, RVX, VIX3M) are added as exploratory columns and one exploratory contestant
 
 Built from `docs/superpowers/plans/2026-12-05-matched-implied-vol-indices.md`. The design offered
