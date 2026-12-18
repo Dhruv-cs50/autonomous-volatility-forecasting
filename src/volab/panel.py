@@ -51,6 +51,7 @@ from volab.features.build import (
     DISTRIBUTION_COLUMN,
     FRED_SERIES,
     IV_SERIES,
+    MATCHED_IV_SERIES,
     VALUE_COLUMN,
     VVIX_SERIES,
 )
@@ -68,6 +69,11 @@ FRED_SERIES_NAMES: tuple[str, ...] = tuple(FRED_SERIES.values())
 EXOGENOUS_READS: tuple[tuple[str, tuple[str, ...], str], ...] = (
     (VIX_DATASET, VIX_SERIES, CLOSE_COLUMN),
     (FRED_DATASET, FRED_SERIES_NAMES, VALUE_COLUMN),
+)
+# Read for the feature table but not by the holdout reveal, whose sealed reads are
+# ``EXOGENOUS_READS`` alone: the matched-IV columns are exploratory and come out null there.
+MATCHED_IV_READS: tuple[tuple[str, tuple[str, ...], str], ...] = (
+    (VIX_DATASET, MATCHED_IV_SERIES, CLOSE_COLUMN),
 )
 
 Report = Callable[[str], None] | None
@@ -200,7 +206,7 @@ def load_curated_panel(
     """
     exogenous = [
         frame
-        for dataset, series, column in EXOGENOUS_READS
+        for dataset, series, column in (*EXOGENOUS_READS, *MATCHED_IV_READS)
         if (frame := load_exogenous(settings, dataset, series, column, end=end, report=report))
         is not None
     ]

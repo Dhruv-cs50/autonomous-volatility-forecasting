@@ -80,6 +80,43 @@ class _IvForecaster:
         return Forecast(self._value, self.observations)
 
 
+def _fit_matched(view: TrainingView, column: str, name: str) -> Forecaster:
+    """The HAR regressors plus ``column``, fitted on ``view``; shared by both IV contestants.
+
+    The caller has already checked that ``column`` is the one it declares at ``view.horizon`` and
+    that the view carries it. Every refusal names ``name``, the contestant that read it.
+    """
+    if pd.isna(view.row[column]):
+        raise ModelSkip(f"{name}: {column} is null at the origin {view.origin}")
+    regressors = (*wf.HAR_REGRESSORS, column)
+    # The rows ``fit_ols`` will actually use, by the harness's own definition of enough rows.
+    carried = wf.training_rows(view.training, view.response, (column,))
+    if carried < view.minimum_training:
+        raise ModelSkip(
+            f"{name}: {carried} training row(s) at {view.origin} carry {column} together "
+            f"with the HAR regressors and the response, fewer than the "
+            f"{view.minimum_training} required"
+        )
+    try:
+        fit = wf.fit_ols(view.training, regressors, view.response)
+    except SchemaError as singular:
+        # Only this contestant reads ``column``, so a singular system it alone causes is its
+        # refusal: a ``SchemaError`` out of ``fit`` skips the origin for the whole cohort (R87).
+        # It is this column's fault only if the HAR regressors alone still fit the window; if
+        # they do not, the window is unfittable for everyone and the error is left to say so.
+        # That refit sees every training row, not only those carrying ``column``, so a system
+        # singular on the carrying subset alone is also counted as the column's.
+        try:
+            wf.fit_ols(view.training, wf.HAR_REGRESSORS, view.response)
+        except SchemaError:
+            raise singular from None
+        raise ModelSkip(
+            f"{name}: the regression with {column} at {view.origin} is unfittable "
+            f"although the HAR regressors alone fit: {singular}"
+        ) from singular
+    return _IvForecaster(fit.predict(view.row), fit.observations, view.horizon)
+
+
 @dataclass(frozen=True)
 class HarRvIv:
     # Read-only properties, for the reason given on ``Forecaster.observations``: a settable
@@ -100,42 +137,75 @@ class HarRvIv:
         column = f"iv_var_h{view.horizon}"
         # Not a data problem: ``evaluate`` never hands a horizon the domain refuses, so a view
         # without the column is wiring, and a ``SchemaError`` would file it as an unfittable window.
-        if column not in view.row.index or column not in view.training.columns:
+        # The declared horizons too, not only the column's presence: ``iv_var_h66`` exists since
+        # the matched-IV columns (VIX3M), and this contestant must still refuse h=66 as wiring.
+        declared = dict(DOMAIN.per_horizon)
+        if (
+            declared.get(view.horizon) != column
+            or column not in view.row.index
+            or column not in view.training.columns
+        ):
             raise ValueError(
                 f"{self.name} has no {column!r} in the view at h={view.horizon}: it declares a "
                 f"column at h={[at for at, _ in DOMAIN.per_horizon]} only"
             )
-        if pd.isna(view.row[column]):
-            raise ModelSkip(f"{self.name}: {column} is null at the origin {view.origin}")
-        regressors = (*wf.HAR_REGRESSORS, column)
-        # The rows ``fit_ols`` will actually use, by the harness's own definition of enough rows.
-        carried = wf.training_rows(view.training, view.response, (column,))
-        if carried < view.minimum_training:
-            raise ModelSkip(
-                f"{self.name}: {carried} training row(s) at {view.origin} carry {column} together "
-                f"with the HAR regressors and the response, fewer than the "
-                f"{view.minimum_training} required"
-            )
-        try:
-            fit = wf.fit_ols(view.training, regressors, view.response)
-        except SchemaError as singular:
-            # Only this contestant reads ``column``, so a singular system it alone causes is its
-            # refusal: a ``SchemaError`` out of ``fit`` skips the origin for the whole cohort (R87).
-            # It is this column's fault only if the HAR regressors alone still fit the window; if
-            # they do not, the window is unfittable for everyone and the error is left to say so.
-            # That refit sees every training row, not only those carrying ``column``, so a system
-            # singular on the carrying subset alone is also counted as the column's.
-            try:
-                wf.fit_ols(view.training, wf.HAR_REGRESSORS, view.response)
-            except SchemaError:
-                raise singular from None
-            raise ModelSkip(
-                f"{self.name}: the regression with {column} at {view.origin} is unfittable "
-                f"although the HAR regressors alone fit: {singular}"
-            ) from singular
-        return _IvForecaster(fit.predict(view.row), fit.observations, view.horizon)
+        return _fit_matched(view, column, self.name)
 
 
 def har_rv_iv() -> HarRvIv:
     """The shipped contestant."""
     return HarRvIv()
+
+
+# The own-index variant (exploratory, plan 2026-12-05): at h=22 the subject's own 30-day index
+# (``iv_var_own_h22``: VIX for SPY, VXN for QQQ, RVX for IWM) and at h=66 VIX3M (``iv_var_h66``).
+# There is no matched short-dated index for QQQ or IWM, so h=1 and h=5 reuse VIX1D and VIX9D,
+# exactly as ``har_rv_iv`` does; that way it answers all four horizons.
+OWN_DOMAIN = Domain(
+    max_horizon=66,
+    per_horizon=(
+        (1, "iv_var_h1"),
+        (5, "iv_var_h5"),
+        (22, "iv_var_own_h22"),
+        (66, "iv_var_h66"),
+    ),
+)
+
+
+@dataclass(frozen=True)
+class HarRvIvOwn:
+    """``har_rv_iv`` with each ETF's own implied-vol index at h=22, and VIX3M at h=66.
+
+    Exploratory and outside the R130 registration. VXN and RVX index the Nasdaq-100 and the
+    Russell 2000, a close but not exact match for QQQ and IWM; VIX3M is an S&P 500 index, so at
+    h=66 it is the same cross-index proxy for QQQ and IWM that VIX is at h=22 for ``har_rv_iv``.
+    At h=1 and h=5 it reads VIX1D and VIX9D, the columns ``har_rv_iv`` reads, because no matched
+    short-dated index exists. The fit, and every refusal, is ``har_rv_iv``'s (``_fit_matched``).
+    """
+
+    @property
+    def name(self) -> str:
+        return "har_rv_iv_own"
+
+    @property
+    def fit_depends_on_horizon(self) -> bool:
+        return True
+
+    @property
+    def domain(self) -> Domain:
+        return OWN_DOMAIN
+
+    def fit(self, view: TrainingView) -> Forecaster:
+        column = dict(OWN_DOMAIN.per_horizon).get(view.horizon)
+        # Wiring, not data, for the reason ``HarRvIv.fit`` gives.
+        if column is None or column not in view.row.index or column not in view.training.columns:
+            raise ValueError(
+                f"{self.name} has no column for h={view.horizon} in the view: it declares "
+                f"{dict(OWN_DOMAIN.per_horizon)}"
+            )
+        return _fit_matched(view, column, self.name)
+
+
+def har_rv_iv_own() -> HarRvIvOwn:
+    """The exploratory own-index contestant."""
+    return HarRvIvOwn()

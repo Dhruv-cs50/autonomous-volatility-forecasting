@@ -48,7 +48,18 @@ def settings_at(root: Path) -> Settings:
     exactly where the repository keeps them and not in pytest's shared base directory."""
     return Settings(
         universe=UNIVERSE,
-        exogenous=("VIX", "VIX9D", "VIX1D", "VVIX", "BAA10Y", "DGS10", "T10Y2Y"),
+        exogenous=(
+            "VIX",
+            "VIX9D",
+            "VIX1D",
+            "VVIX",
+            "VXN",
+            "RVX",
+            "VIX3M",
+            "BAA10Y",
+            "DGS10",
+            "T10Y2Y",
+        ),
         calendar="XNYS",
         splits=SPLITS,
         storage_root=root / "data",

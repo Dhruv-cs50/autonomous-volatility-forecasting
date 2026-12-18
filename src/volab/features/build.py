@@ -97,11 +97,17 @@ DISTRIBUTION_COLUMN = "has_distribution"
 # sessions) for five, VIX (30 calendar days, about 21 sessions) for 22.
 IV_SERIES: dict[int, str] = {1: "VIX1D", 5: "VIX9D", 22: "VIX"}
 VVIX_SERIES = "VVIX"
+# Matched implied vol (exploratory, plan 2026-12-05): each ETF's own 30-day index, and a 3-month
+# S&P index for h66. VXN and RVX index the Nasdaq-100 and Russell 2000, close to QQQ and IWM but
+# not exact. Kept apart from IV_SERIES so the reveal's registered reads do not change.
+OWN_IV_SERIES: dict[str, str] = {"SPY": "VIX", "QQQ": "VXN", "IWM": "RVX"}
+IV_H66_SERIES = "VIX3M"
+MATCHED_IV_SERIES: tuple[str, ...] = ("VXN", "RVX", "VIX3M")
 FRED_SERIES: dict[str, str] = {"baa10y": "BAA10Y", "dgs10": "DGS10", "t10y2y": "T10Y2Y"}
 # Named rather than inferred: the panel holds one symbol's bars beside these, and a typo'd
 # ticker must not be able to pass itself off as an exogenous series or as the subject.
 EXOGENOUS_SERIES: frozenset[str] = frozenset(
-    {*IV_SERIES.values(), VVIX_SERIES, *FRED_SERIES.values()}
+    {*IV_SERIES.values(), VVIX_SERIES, *MATCHED_IV_SERIES, *FRED_SERIES.values()}
 )
 # Sessions in a year, for scaling an annualised implied vol to a horizon variance.
 SESSIONS_PER_YEAR = 252
@@ -126,6 +132,11 @@ def _realized_columns() -> tuple[str, ...]:
 # they are made of.
 HAR_COLUMNS: tuple[str, ...] = tuple(f"{name}_proxy" for name in HAR_WINDOWS)
 
+# The matched-IV columns (exploratory, plan 2026-12-05), appended last so every existing column
+# keeps its position. Out of the agent vocabulary, and null in the reveal's holdout rows, whose
+# panel reads ``EXOGENOUS_READS`` alone.
+MATCHED_IV_COLUMNS: tuple[str, ...] = ("iv_own_h22", "iv_var_own_h22", "iv_h66", "iv_var_h66")
+
 # Exactly the spec's table, in order.
 FEATURE_COLUMNS: tuple[str, ...] = (
     *_realized_columns(),
@@ -135,6 +146,7 @@ FEATURE_COLUMNS: tuple[str, ...] = (
     "vvix",
     *FRED_SERIES,
     DISTRIBUTION_COLUMN,
+    *MATCHED_IV_COLUMNS,
 )
 COLUMNS: tuple[str, ...] = (*MANDATORY_COLUMNS, *FEATURE_COLUMNS)
 
@@ -412,6 +424,13 @@ def build_features(
     data["vvix"] = _exogenous_column(panel, VVIX_SERIES, CLOSE_COLUMN, sessions)
     for name, series in FRED_SERIES.items():
         data[name] = _exogenous_column(panel, series, VALUE_COLUMN, sessions)
+    # A subject with no matched index reads a series no panel carries, so its columns are null.
+    own = _exogenous_column(panel, OWN_IV_SERIES.get(symbol, ""), CLOSE_COLUMN, sessions)
+    data["iv_own_h22"] = own
+    data["iv_var_own_h22"] = (own / 100) ** 2 * (22 / SESSIONS_PER_YEAR)
+    h66 = _exogenous_column(panel, IV_H66_SERIES, CLOSE_COLUMN, sessions)
+    data["iv_h66"] = h66
+    data["iv_var_h66"] = (h66 / 100) ** 2 * (66 / SESSIONS_PER_YEAR)
 
     # Nullable rather than object-with-NaN, so a gap session's unknown flag keeps the column's
     # dtype deterministic instead of turning it into a column of Python objects.

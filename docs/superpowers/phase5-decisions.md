@@ -1845,3 +1845,70 @@ union-by-name and the null-key check both in place: 47 frames identical by
 all four series, raised `schema mismatch` before (VVIX has no OHLC) and reads after; no caller reads
 raw `cboe_vix` across series. Peak memory over the sweep was unchanged (1.4-1.6 GB both ways); time
 rose from about 21 s to 26 s, the cost of reading every footer first.
+
+## R250 — matched implied-vol indices (VXN, RVX, VIX3M) are added as exploratory columns and one exploratory contestant
+
+Built from `docs/superpowers/plans/2026-12-05-matched-implied-vol-indices.md`. The design offered
+(i) opt-in columns built beside `build_features` and (ii) appending to `FEATURE_COLUMNS`; Dhruv
+chose (ii) on 2026-12-05. Its three accepted consequences, as built:
+
+- **The agent vocabulary excludes the four columns.** `VOCABULARY` drops `MATCHED_IV_COLUMNS`, so
+  its value, and `_PINNED_VOCABULARY` (R214), are unchanged; a proposal naming `iv_own_h22` is
+  refused as out of vocabulary.
+- **The reveal's holdout feature rows carry them as nulls.** The three series sit in a new
+  `MATCHED_IV_SERIES` and `MATCHED_IV_READS`, read by `load_curated_panel` and the features CLI,
+  never by `volab.reveal`, whose `VIX_SERIES`, `EXOGENOUS_READS`, `plan`, `canary_keys` and
+  `derive_curated` are untouched; `expected_looks` stays 38, pinned by
+  `tests/test_matched_iv_series.py`.
+- **`har_daily` was rebuilt once, with every existing column byte-identical.** On the real store,
+  at `dev_end`, the existing `har_daily` columns, every target table for SPY, QQQ and IWM, and the
+  curated VIX, VIX9D, VIX1D and VVIX were snapshotted before the fetch and compared after the
+  rebuild with `assert_frame_equal(check_exact=True)`: 19 tables, 0 differences.
+
+**The columns.** `iv_own_h22` is the subject's own 30-day index (VIX for SPY, VXN for QQQ, RVX for
+IWM; null for any other subject) and `iv_h66` is VIX3M; each `iv_var_*` is `(iv / 100) ** 2 * (h /
+252)`, as `iv_var_h22` is. From 2016 on, all four are non-null on 2,312 of 2,312 sessions for SPY
+and QQQ; for IWM `iv_own_h22` is null on 5 sessions where Cboe publishes no RVX close
+(2018-05-01, 2018-12-03, 2019-02-20, 2019-07-05, 2020-10-16), and `iv_h66` on none. SPY's
+`iv_own_h22` equals `iv_h22` on every row. All three series start in September 2009, so there is
+no coverage refusal in the development window.
+
+**The contestant.** `har_rv_iv_own` is `har_rv_iv`'s regression (both now call `_fit_matched`)
+with `iv_var_own_h22` at h=22 and `iv_var_h66` at h=66. There is no matched short-dated index for
+QQQ or IWM, so at h=1 and h=5 it reads VIX1D and VIX9D, the columns `har_rv_iv` reads; for SPY it
+therefore equals `har_rv_iv` exactly at h=1, 5 and 22. VXN and RVX index the Nasdaq-100 and the
+Russell 2000, a close but not exact match for QQQ and IWM, and VIX3M is an S&P 500 index, so at
+h=66 it is the same cross-index proxy for QQQ and IWM that VIX is at h=22. Its cohorts,
+`matched-iv` (h in {1, 5, 22}, beside `har_rv_iv`) and `matched-iv-h66`, are exploratory and not
+part of the R130 registration; `SHOOTOUT`, `MULTISTEP` and `PHASE3_IV` are the same objects.
+
+**One guard restored.** The plan's name `iv_var_h66` matches the `f"iv_var_h{h}"` pattern
+`HarRvIv.fit` builds its column from, so its h=66 wiring guard stopped firing once the column
+existed. No forecast moved, because its domain refuses h=66; `HarRvIv.fit` now also checks the
+horizon against its declared domain, and `tests/test_iv_model.py` is unchanged.
+
+**Adapted to the reveal having happened.** The plan expected `python -m volab.reveal check` to
+print `this attempt plans 38 sealed looks`. It was written before PR #39; after it, `check` stops
+at gate 9 (a completed reveal record is committed, the seal is lifted). Its output is
+byte-identical at the pre-change merge commit and after this work, and the 38 is pinned by test.
+
+**Where it ran.** The fetch (`python -m volab.ingest fetch --source cboe_vix`, approved by Dhruv on
+2026-12-17) downloaded only VXN, RVX and VIX3M; VIX, VIX9D, VIX1D and VVIX already held a
+December-2026 monthly slot. Build-raw, curate and the features rebuild ran in the
+`vol-lab-matched-iv` worktree's own store, cloned from the master checkout with only partitions
+dated at or before `dev_end`, so no shared store was written. The three payloads are committed in
+the archive.
+
+**No evaluation was run.** No `volab.compare run`, walk-forward CLI run or agent sprint: nothing
+was added to any counted ledger. Whether to run the `matched-iv` cohorts is Dhruv's decision.
+
+**Open before merge: a store holding both `har_daily` schemas cannot be read.** `store._scan` reads
+without `union_by_name` and `load_panel` does not prune partitions on `end`. Measured in a scratch
+store with two dev-window SPY partitions: when the later file lacks the four columns, `load_panel`
+raises `schema mismatch in glob` at any `end` and for any `columns`; when the earlier one lacks
+them, the four columns are silently dropped. A store with reveal-written `har_daily` partitions
+past `dev_end` (the master store holds 209 per symbol) reaches the first case as soon as `features
+build` rewrites its dev partitions. CI rebuilds only to `dev_end` and this build's store was cloned
+without post-`dev_end` partitions, so neither saw it. The fix is outside this build's paths
+(`union_by_name` in `store._scan`, or rebuilding the holdout partitions) and is left to Dhruv;
+until then, do not run `features build` in a store that holds old-schema holdout partitions.

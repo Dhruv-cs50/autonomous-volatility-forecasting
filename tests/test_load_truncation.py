@@ -61,6 +61,7 @@ from volab.ingest.curate import BARS_DATASET, FRED_DATASET
 from volab.panel import (
     EXOGENOUS_READS,
     KEYS,
+    MATCHED_IV_READS,
     as_of_dates,
     load_curated_panel,
     load_exogenous,
@@ -79,7 +80,9 @@ _VINTAGE_NAME = {BARS_DATASET: "nasdaq_bars", FRED_DATASET: "fred"}
 
 # ``(dataset, series, payload column)`` for every exogenous series the settings name.
 EXOGENOUS: list[tuple[str, str, str]] = [
-    (dataset, name, column) for dataset, names, column in EXOGENOUS_READS for name in names
+    (dataset, name, column)
+    for dataset, names, column in (*EXOGENOUS_READS, *MATCHED_IV_READS)
+    for name in names
 ]
 EXOGENOUS_IDS = [item[1] for item in EXOGENOUS]
 FRED_IDS = [name for dataset, name, _ in EXOGENOUS if dataset == FRED_DATASET]

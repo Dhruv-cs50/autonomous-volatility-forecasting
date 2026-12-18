@@ -44,6 +44,7 @@ from vintage_rules import vintage_violations
 import volab.ingest.curate as curate_module
 from volab.config import Settings
 from volab.errors import DatasetNotFound
+from volab.features.build import MATCHED_IV_SERIES
 from volab.identity import first_difference
 from volab.ingest.curate import curate_bars, curate_fred, curate_vix
 from volab.panel import FRED_SERIES_NAMES, VIX_SERIES
@@ -67,7 +68,7 @@ def _plan(settings: Settings) -> list[tuple[str, Curator, str, str]]:
         (name, curate_bars, "nasdaq_bars", "close") for name in settings.universe
     ]
     for name in settings.exogenous:
-        if name in VIX_SERIES:
+        if name in VIX_SERIES or name in MATCHED_IV_SERIES:
             plan.append((name, curate_vix, "cboe_vix", "close"))
         elif name in FRED_SERIES_NAMES:
             plan.append((name, curate_fred, "fred", "value"))
