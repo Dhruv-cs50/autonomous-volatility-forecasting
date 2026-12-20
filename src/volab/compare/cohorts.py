@@ -82,7 +82,7 @@ from volab.compare import NO_MEASUREMENT
 from volab.features.targets import HORIZONS
 from volab.models.base import Cohort, Model
 from volab.models.garch import GARCH_MODELS
-from volab.models.iv import har_rv_iv
+from volab.models.iv import har_rv_iv, har_rv_iv_own
 from volab.models.recalibrated import har_levels_mz
 from volab.walkforward import BASELINE_COHORT
 
@@ -116,6 +116,15 @@ MULTISTEP = Cohort("phase2-shootout-multistep", multistep_members(SHOOTOUT.model
 # narrowed. It declares no ``Sampling``, so ``monte_carlo_error`` has nothing to collect for it.
 PHASE3_IV = Cohort("phase3-iv", (*multistep_members(SHOOTOUT.models), har_rv_iv()))
 
+# The matched implied-vol cohorts (plan 2026-12-05). **Exploratory, and not part of the R130
+# registration**: nothing here touches the three cohorts above. ``MATCHED_IV`` sets
+# ``har_rv_iv_own`` beside ``har_rv_iv`` at h in {1, 5, 22}; ``har_rv_iv`` refuses h=66, so the
+# h=66 question gets its own cohort without it. ``har_levels`` stays first in both (R87).
+MATCHED_IV = Cohort(
+    "matched-iv", (*multistep_members(SHOOTOUT.models), har_rv_iv(), har_rv_iv_own())
+)
+MATCHED_IV_H66 = Cohort("matched-iv-h66", (*multistep_members(SHOOTOUT.models), har_rv_iv_own()))
+
 # Resolved by name from the command line. The baseline is deliberately absent: its run is the
 # walk-forward CLI's, and a second path to producing lines under that name is a second way for the
 # recorded run to be confused with something else.
@@ -123,6 +132,8 @@ COHORTS: dict[str, Cohort] = {
     SHOOTOUT.name: SHOOTOUT,
     MULTISTEP.name: MULTISTEP,
     PHASE3_IV.name: PHASE3_IV,
+    MATCHED_IV.name: MATCHED_IV,
+    MATCHED_IV_H66.name: MATCHED_IV_H66,
 }
 
 

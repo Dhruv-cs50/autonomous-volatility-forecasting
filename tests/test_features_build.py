@@ -86,6 +86,10 @@ SPEC_COLUMNS = [
     "dgs10",
     "t10y2y",
     "has_distribution",
+    "iv_own_h22",
+    "iv_var_own_h22",
+    "iv_h66",
+    "iv_var_h66",
 ]
 
 

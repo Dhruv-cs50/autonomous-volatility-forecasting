@@ -131,7 +131,18 @@ def synthetic_store(tmp_path: Path) -> SyntheticStore:
     # the repository, which a temporary directory by design does not.
     settings = Settings(
         universe=("SPY", "QQQ", "IWM"),
-        exogenous=("VIX", "VIX9D", "VIX1D", "VVIX", "BAA10Y", "DGS10", "T10Y2Y"),
+        exogenous=(
+            "VIX",
+            "VIX9D",
+            "VIX1D",
+            "VVIX",
+            "VXN",
+            "RVX",
+            "VIX3M",
+            "BAA10Y",
+            "DGS10",
+            "T10Y2Y",
+        ),
         calendar="XNYS",
         splits=Splits(
             dev_end=dt.date(2023, 12, 31),

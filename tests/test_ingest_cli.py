@@ -49,7 +49,7 @@ VERBS = ("fetch", "build-raw", "curate", "backfill")
 
 # Spelled out rather than read from the CLI, so a change to the plan is a change to this file.
 UNIVERSE = ("SPY", "QQQ", "IWM")
-VIX_FAMILY = ("VIX", "VIX9D", "VIX1D", "VVIX")
+VIX_FAMILY = ("VIX", "VIX9D", "VIX1D", "VVIX", "VXN", "RVX", "VIX3M")
 FRED_FAMILY = ("BAA10Y", "DGS10", "T10Y2Y")
 FULL_PLAN = (
     [("nasdaq_bars", symbol) for symbol in UNIVERSE]
@@ -406,7 +406,7 @@ def test_curate_types_raw_but_does_not_replay_the_archive(
 
     assert cli.main(["curate"]) == 0
 
-    assert len([line for line in _lines(capsys) if line.endswith(SKIPPED)]) == 10
+    assert len([line for line in _lines(capsys) if line.endswith(SKIPPED)]) == 13
     assert not (Path(synthetic_store.root) / Tier.RAW.value).exists()
     assert not (Path(synthetic_store.root) / Tier.CURATED.value).exists()
 
@@ -911,8 +911,8 @@ def test_backfill_runs_fetch_then_build_raw_then_curate(monkeypatch: pytest.Monk
 
     assert cli.main(["backfill"]) == 0
 
-    assert _stages(events) == ["fetch"] * 13 + ["build_raw"] * 4 + ["curate"] * 10
-    assert events[13] == "build_raw:nasdaq_bars:SPY,QQQ,IWM"
+    assert _stages(events) == ["fetch"] * 16 + ["build_raw"] * 4 + ["curate"] * 13
+    assert events[16] == "build_raw:nasdaq_bars:SPY,QQQ,IWM"
 
 
 def test_a_fetch_failure_does_not_stop_backfills_later_stages_but_fails_the_run(
@@ -931,7 +931,7 @@ def test_a_fetch_failure_does_not_stop_backfills_later_stages_but_fails_the_run(
 
     assert cli.main(["backfill"]) == 1
 
-    assert _stages(events) == ["fetch"] * 13 + ["build_raw"] * 4 + ["curate"] * 10
+    assert _stages(events) == ["fetch"] * 16 + ["build_raw"] * 4 + ["curate"] * 13
     assert "fred/BAA10Y: FAILED ConnectionError: fred is serving a maintenance page" in _lines(
         capsys
     )

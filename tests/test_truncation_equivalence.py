@@ -103,7 +103,7 @@ SYNTHETIC_LAST = dt.date(2024, 7, 31)
 # asserts the band really is reached rather than trusting this comment.
 _SHOCKS: dict[int, float] = {17: 0.055, 38: -0.047, 61: 0.071, 84: -0.061, 29: 0.002, 70: -0.004}
 
-VIX_FAMILY: tuple[str, ...] = ("VIX", "VIX9D", "VIX1D", "VVIX")
+VIX_FAMILY: tuple[str, ...] = ("VIX", "VIX9D", "VIX1D", "VVIX", "VXN", "RVX", "VIX3M")
 FRED_NAMES: tuple[str, ...] = ("BAA10Y", "DGS10", "T10Y2Y")
 
 
