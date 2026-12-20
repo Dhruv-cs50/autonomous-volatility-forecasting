@@ -273,16 +273,24 @@ def _pad_to_ohlc(frame: pd.DataFrame, *, series: str) -> pd.DataFrame:
 
 
 def curate_vix(
-    series: str, *, end: dt.date, settings: Settings | None = None, allow_holdout: bool = False
+    series: str,
+    *,
+    end: dt.date,
+    settings: Settings | None = None,
+    allow_holdout: bool = False,
+    source: str = "cboe_vix",
 ) -> int:
     """Type one Cboe index series into the ``vix_family`` dataset.
+
+    ``source`` names the raw dataset read. The derived MFIV series (``option_mfiv``) share the
+    Cboe close-only layout and are curated the same way.
 
     Every partition leaves here with the same four payload columns. A close-only series (VVIX)
     gets explicit null ``open``/``high``/``low``; see ``_pad_to_ohlc`` for why.
     """
     resolved = load_settings() if settings is None else settings
     raw = load_panel(
-        "cboe_vix",
+        source,
         symbols=[series],
         end=end,
         tier=Tier.RAW,
@@ -291,7 +299,7 @@ def curate_vix(
     )
     raw = _drop_non_sessions(raw, symbol=series, settings=resolved)
     if raw.empty:
-        raise DatasetNotFound(f"cboe_vix/{series} has no rows on an XNYS session up to {end}")
+        raise DatasetNotFound(f"{source}/{series} has no rows on an XNYS session up to {end}")
     present = tuple(name for name in _VIX_PAYLOAD if name in raw.columns)
     frame = _pad_to_ohlc(_typed(raw, present, dataset=VIX_DATASET, symbol=series), series=series)
     return _write_partitions(frame, dataset=VIX_DATASET, symbol=series, settings=resolved)

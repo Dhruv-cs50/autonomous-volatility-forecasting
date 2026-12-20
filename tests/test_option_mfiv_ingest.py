@@ -1,0 +1,177 @@
+"""B1 task 3: derived MFIV series stay out of git and enter the store through ingest.
+
+Synthetic data only: a two-date mirror in ``tmp_path`` and the synthetic store.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import importlib.util
+import math
+import subprocess
+from pathlib import Path
+from types import ModuleType
+
+import pandas as pd
+import pytest
+
+from volab.config import load_settings
+from volab.features.build import B1_HORIZONS, MFIV_SERIES, RATE_SERIES
+from volab.ingest import fetch_source
+from volab.ingest.option_mfiv import parse_mfiv, payload_body
+from volab.reveal import canary_keys, expected_looks, plan
+
+REPO = Path(__file__).resolve().parents[1]
+TOOL = REPO / "tools" / "option_mirror.py"
+MONDAY, TUESDAY = dt.date(2024, 1, 8), dt.date(2024, 1, 9)
+
+
+@pytest.fixture
+def tool() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("option_mirror", TOOL)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _ncdf(x: float) -> float:
+    return 0.5 * (1.0 + math.erf(x / math.sqrt(2.0)))
+
+
+def _day(day: dt.date, sigma: float) -> pd.DataFrame:
+    """Black-Scholes quotes at forward 100 for weekly and monthly expiries out past h=66."""
+    rows = []
+    expiries = [day + dt.timedelta(days=d) for d in (4, 11, 18, 25, 32, 46, 60, 95, 130)]
+    for expiry in expiries:
+        tau = (expiry - day).days / 365
+        for k in range(60, 141):
+            d1 = (math.log(100 / k) + 0.5 * sigma**2 * tau) / (sigma * math.sqrt(tau))
+            d2 = d1 - sigma * math.sqrt(tau)
+            call = 100 * _ncdf(d1) - k * _ncdf(d2)
+            for kind, price in (("call", call), ("put", call - 100 + k)):
+                rows.append(
+                    {
+                        "date": day.isoformat(),
+                        "expiration": expiry.isoformat(),
+                        "strike": float(k),
+                        "type": kind,
+                        "bid": round(price, 6),
+                        "ask": round(price, 6),
+                    }
+                )
+    return pd.DataFrame(rows)
+
+
+def _mirror(root: Path, tuesday_sigma: float = 0.30) -> Path:
+    frame = pd.concat([_day(MONDAY, 0.20), _day(TUESDAY, tuesday_sigma)])
+    (root / "spy").mkdir(parents=True)
+    frame.to_parquet(root / "spy" / "options_2024.parquet")
+    return root
+
+
+def _rates(*pairs: tuple[dt.date, float]) -> pd.Series:
+    return pd.Series([value for _, value in pairs], index=[day for day, _ in pairs])
+
+
+def test_derived_payloads_are_ignored_and_untracked() -> None:
+    probe = "data/vendor_payloads/option_mfiv/MFIV_SPY_5/x.csv.gz"
+    assert subprocess.run(["git", "-C", str(REPO), "check-ignore", "-q", probe]).returncode == 0
+    tracked = subprocess.run(
+        ["git", "-C", str(REPO), "ls-files", "data/vendor_payloads/option_mfiv"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert tracked == ""
+    # The other vendor payloads stay tracked: the rule is narrow.
+    fred = "data/vendor_payloads/fred/DGS10/x.csv.gz"
+    assert subprocess.run(["git", "-C", str(REPO), "check-ignore", "-q", fred]).returncode == 1
+
+
+def test_date_d_is_unchanged_when_date_d_plus_1_changes(tool: ModuleType, tmp_path: Path) -> None:
+    rates = _rates((MONDAY, 5.0))
+    sessions = [MONDAY, TUESDAY]
+    one = tool.derive(_mirror(tmp_path / "a"), "SPY", B1_HORIZONS, rates, sessions)
+    two = tool.derive(_mirror(tmp_path / "b", 0.45), "SPY", B1_HORIZONS, rates, sessions)
+    for h in B1_HORIZONS:
+        assert one[h][MONDAY] == two[h][MONDAY]
+        assert not math.isnan(one[h][MONDAY])
+        assert one[h][TUESDAY] != two[h][TUESDAY]
+
+
+def test_the_rate_for_d_has_as_of_at_or_before_d(tool: ModuleType, tmp_path: Path) -> None:
+    mirror = _mirror(tmp_path / "m")
+    # The rate knowable on Tuesday is the one with as_of Tuesday (6%), not Wednesday's (9%).
+    known = tool.derive(mirror, "SPY", (22,), _rates((TUESDAY, 6.0)), [TUESDAY])
+    future = tool.derive(
+        mirror, "SPY", (22,), _rates((TUESDAY, 6.0), (TUESDAY + dt.timedelta(1), 9.0)), [TUESDAY]
+    )
+    assert known[22][TUESDAY] == future[22][TUESDAY]
+    other = tool.derive(mirror, "SPY", (22,), _rates((TUESDAY, 9.0)), [TUESDAY])
+    assert other[22][TUESDAY] != known[22][TUESDAY]
+
+
+def test_no_rate_known_yet_is_null(tool: ModuleType, tmp_path: Path) -> None:
+    later = _rates((TUESDAY + dt.timedelta(1), 5.0))
+    out = tool.derive(_mirror(tmp_path / "m"), "SPY", (22,), later, [TUESDAY])
+    assert math.isnan(out[22][TUESDAY])
+
+
+def test_a_missing_or_unbracketed_day_is_null_not_filled(tool: ModuleType, tmp_path: Path) -> None:
+    wednesday = TUESDAY + dt.timedelta(1)  # no chain rows on this session
+    out = tool.derive(
+        _mirror(tmp_path / "m"), "SPY", (5, 66), _rates((MONDAY, 5.0)), [TUESDAY, wednesday]
+    )
+    assert not math.isnan(out[5][TUESDAY])
+    assert math.isnan(out[5][wednesday])
+    # Expiries run to 130 days, so h=66 (about 95 calendar days) is bracketed; drop the far ones.
+    mirror = tmp_path / "near"
+    near = _day(TUESDAY, 0.2)
+    near = near[pd.to_datetime(near["expiration"]).dt.date <= TUESDAY + dt.timedelta(60)]
+    (mirror / "spy").mkdir(parents=True)
+    near.to_parquet(mirror / "spy" / "options_2024.parquet")
+    assert math.isnan(
+        tool.derive(mirror, "SPY", (66,), _rates((MONDAY, 5.0)), [TUESDAY])[66][TUESDAY]
+    )
+
+
+def test_parse_mfiv_round_trips_the_archived_csv() -> None:
+    values = pd.Series(
+        [19.25, float("nan"), 21.123456789012345],
+        index=[MONDAY, TUESDAY, TUESDAY + dt.timedelta(1)],
+    )
+    body = payload_body("MFIV_SPY_5", values)
+    frame = parse_mfiv(
+        body,
+        symbol="MFIV_SPY_5",
+        fetched_at=dt.datetime(2026, 12, 19, tzinfo=dt.UTC),
+        source_url="derived://test",
+    )
+    assert list(frame["as_of"]) == [MONDAY, TUESDAY + dt.timedelta(1)]  # the null day is absent
+    assert [float(x) for x in frame["close"]] == [19.25, 21.123456789012345]
+    assert set(frame["symbol"]) == {"MFIV_SPY_5"}
+
+
+def test_the_registered_reads_are_unchanged() -> None:
+    settings = load_settings()
+    named = {*MFIV_SERIES.values(), RATE_SERIES}
+    assert named <= set(settings.exogenous)
+    assert not named & {symbol for read in plan(settings) for symbol in read.symbols}
+    assert not named & {symbol for _, symbol in canary_keys(settings)}
+    assert expected_looks(settings) == 38
+
+
+def test_the_series_cover_the_kept_horizons_only() -> None:
+    assert B1_HORIZONS == (5, 22, 66)
+    assert set(MFIV_SERIES) == {(s, h) for s in ("SPY", "QQQ", "IWM") for h in B1_HORIZONS}
+
+
+def test_fetch_refuses_the_derived_source(synthetic_store) -> None:  # noqa: ANN001
+    def transport(url: str) -> bytes:
+        raise AssertionError(f"no request may be made, got {url}")
+
+    with pytest.raises(ValueError, match="derived"):
+        fetch_source(
+            "option_mfiv", "MFIV_SPY_5", transport=transport, settings=synthetic_store.settings
+        )

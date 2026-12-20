@@ -1,6 +1,8 @@
 """Model-free implied variance (MFIV) from one ETF option chain, by the Cboe VIX white-paper method.
 
-Pure functions, no I/O (B1 task 2; design ``docs/superpowers/specs/2026-12-15-option-implied-
+Pure functions, no I/O. The DuckDB read of the mirror and the archiving live in
+``tools/option_mirror.py derive`` (R270); this module only computes, and writes and parses the
+payload format (B1 task 2; design ``docs/superpowers/specs/2026-12-15-option-implied-
 variance-b1-design.md``). A chain frame holds one symbol on one date, with columns ``expiration``
 (date), ``strike``, ``type`` (``"call"``/``"put"``), ``bid`` and ``ask``.
 
@@ -23,6 +25,8 @@ from collections.abc import Iterable
 from zoneinfo import ZoneInfo
 
 import pandas as pd
+
+from volab.ingest.vix import parse_vix
 
 # Dhruv's B1-1 decision (R270): >= 0.96 of bracketed days usable at h=5/22/66 bar SPY 2017 h=22.
 MIN_STRIKES = 10
@@ -174,3 +178,26 @@ def mfiv(chain: pd.DataFrame, asof: dt.datetime, target: dt.datetime, rate: floa
 def to_vix_points(sigma2: float) -> float:
     """σ² as an annualised volatility in VIX points, ``100 * sqrt(σ²)``."""
     return 100 * math.sqrt(sigma2)
+
+
+def payload_body(series: str, values: pd.Series) -> bytes:
+    """A derived series as Cboe's close-only CSV (``DATE,<series>``, as VVIX's), VIX points.
+
+    ``values`` is indexed by session date. A null day is omitted, never filled: the curated
+    series then has no row for it, and the feature built on it is null that session. ``repr``
+    keeps every float exactly, so the archive round-trips.
+    """
+    lines = [f"DATE,{series}"]
+    lines += [f"{d:%m/%d/%Y},{float(v)!r}" for d, v in values.sort_index().items() if pd.notna(v)]
+    return ("\r\n".join(lines) + "\r\n").encode("utf-8")
+
+
+def parse_mfiv(
+    body: bytes, *, symbol: str, fetched_at: dt.datetime, source_url: str
+) -> pd.DataFrame:
+    """Raw rows from a ``payload_body`` CSV, in ``parse_vix``'s schema with ``as_of`` = the date.
+
+    The format is VVIX's, so ``parse_vix`` reads it unchanged: ``close`` only, no
+    ``open``/``high``/``low``.
+    """
+    return parse_vix(body, symbol=symbol, fetched_at=fetched_at, source_url=source_url)

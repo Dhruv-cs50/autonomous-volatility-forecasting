@@ -532,10 +532,9 @@ def test_the_exogenous_series_match_the_configured_ones() -> None:
     assert set(EXOGENOUS_SOURCE.values()) <= set(SOURCES)
 
     planned = dict(cli._plan(settings))
-    exogenous = planned["cboe_vix"] + planned["fred"]
+    exogenous = planned["cboe_vix"] + planned["fred"] + planned["option_mfiv"]
     assert set(exogenous) == set(settings.exogenous)
     assert len(exogenous) == len(settings.exogenous)
-    assert not set(planned["cboe_vix"]) & set(planned["fred"])
 
 
 def test_a_configured_series_no_source_can_serve_stops_the_run(
@@ -911,7 +910,7 @@ def test_backfill_runs_fetch_then_build_raw_then_curate(monkeypatch: pytest.Monk
 
     assert cli.main(["backfill"]) == 0
 
-    assert _stages(events) == ["fetch"] * 16 + ["build_raw"] * 4 + ["curate"] * 13
+    assert _stages(events) == ["fetch"] * 16 + ["build_raw"] * 5 + ["curate"] * 13
     assert events[16] == "build_raw:nasdaq_bars:SPY,QQQ,IWM"
 
 
@@ -931,7 +930,7 @@ def test_a_fetch_failure_does_not_stop_backfills_later_stages_but_fails_the_run(
 
     assert cli.main(["backfill"]) == 1
 
-    assert _stages(events) == ["fetch"] * 16 + ["build_raw"] * 4 + ["curate"] * 13
+    assert _stages(events) == ["fetch"] * 16 + ["build_raw"] * 5 + ["curate"] * 13
     assert "fred/BAA10Y: FAILED ConnectionError: fred is serving a maintenance page" in _lines(
         capsys
     )

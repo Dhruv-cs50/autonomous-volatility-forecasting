@@ -17,12 +17,14 @@ only move it *earlier*, and ``load_settings`` refuses a value past the literal i
 from __future__ import annotations
 
 import argparse
+import functools
 import sys
 from collections.abc import Sequence
 
 from volab.config import Settings, load_settings
 from volab.errors import DatasetNotFound, VolabError
-from volab.ingest import SOURCES, build_raw, fetch_source
+from volab.features.build import MFIV_SERIES, RATE_SERIES
+from volab.ingest import DERIVED_SOURCES, SOURCES, build_raw, fetch_source
 from volab.ingest.curate import curate_bars, curate_fred, curate_vix
 
 # Which source serves each exogenous series. The fetch plan is ``settings.exogenous`` split by
@@ -40,6 +42,9 @@ EXOGENOUS_SOURCE: dict[str, str] = {
     "BAA10Y": "fred",
     "DGS10": "fred",
     "T10Y2Y": "fred",
+    RATE_SERIES: "fred",
+    # Derived from the option mirror by ``tools/option_mirror.py derive`` (B1, R270), not fetched.
+    **{name: "option_mfiv" for name in MFIV_SERIES.values()},
 }
 
 
@@ -71,13 +76,14 @@ def _plan(settings: Settings) -> list[tuple[str, tuple[str, ...]]]:
         )
     exogenous = {
         source: tuple(name for name in settings.exogenous if EXOGENOUS_SOURCE[name] == source)
-        for source in ("cboe_vix", "fred")
+        for source in ("cboe_vix", "fred", "option_mfiv")
     }
     return [
         ("nasdaq_bars", settings.universe),
         ("nasdaq_dividends", settings.universe),
         ("cboe_vix", exogenous["cboe_vix"]),
         ("fred", exogenous["fred"]),
+        ("option_mfiv", exogenous["option_mfiv"]),
     ]
 
 
@@ -108,6 +114,10 @@ def _fetch(settings: Settings, only: str | None) -> int:
     """
     failures = 0
     for source, symbols in _selected(settings, only):
+        if source in DERIVED_SOURCES:
+            if symbols:
+                print(f"  {source}: derived by tools/option_mirror.py derive, not fetched")
+            continue
         for symbol in symbols:
             try:
                 path = fetch_source(source, symbol, settings=settings)
@@ -153,10 +163,15 @@ def _curate(settings: Settings, only: str | None) -> int:
     jobs: list[tuple[str, str, object]] = []
     elsewhere: list[str] = []
     for source, symbols in _selected(settings, only):
-        if source == "nasdaq_bars":
+        if not symbols:
+            elsewhere.append(f"  {source}: no series configured, nothing to curate")
+        elif source == "nasdaq_bars":
             jobs += [("bars", symbol, curate_bars) for symbol in symbols]
         elif source == "cboe_vix":
             jobs += [("vix", symbol, curate_vix) for symbol in symbols]
+        elif source == "option_mfiv":
+            mfiv = functools.partial(curate_vix, source=source)
+            jobs += [("mfiv", symbol, mfiv) for symbol in symbols]
         elif source == "fred":
             jobs += [("fred", symbol, curate_fred) for symbol in symbols]
         elif source in CURATED_WITH:

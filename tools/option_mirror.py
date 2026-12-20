@@ -1,15 +1,22 @@
-"""B1-1 -- the option-chain mirror: its manifest, and how much of it MFIV can use.
+"""B1 -- the option-chain mirror: its manifest, its coverage, and the MFIV series derived from it.
 
-Plan ``docs/superpowers/plans/2026-12-15-option-implied-variance-b1.md`` task 1. Two subcommands:
+Plan ``docs/superpowers/plans/2026-12-15-option-implied-variance-b1.md`` tasks 1 and 3. Three
+subcommands:
 
     python tools/option_mirror.py manifest --mirror PATH   # writes docs/option-mirror-manifest.json
     python tools/option_mirror.py look --mirror PATH       # prints the coverage table
+    python tools/option_mirror.py derive --mirror PATH     # archives the MFIV payloads
+
+``derive`` archives one CSV payload per ``(symbol, horizon)`` under the **gitignored**
+``data/vendor_payloads/option_mfiv/`` (R270). From there ``python -m volab.ingest build-raw`` and
+``curate`` take them like any Cboe series. Its only read of the volab store is ``DTB3`` through
+``load_exogenous``, ended at ``dev_end``.
 
 **The mirror is untrusted downloaded data.** It lives in its own directory outside the repository.
 Only its ``*.parquet`` files are read, only through DuckDB, one symbol-year at a time and one month
 of that year in memory at once; nothing in it is executed. ``git rev-parse`` reads the clone's own
-metadata, which git wrote locally. Nothing here touches the volab store, and nothing derived from
-the mirror is written anywhere but stdout and the manifest of hashes. This is the one probe
+metadata, which git wrote locally. Nothing derived from the mirror is written anywhere but
+stdout, the manifest of hashes and ``derive``'s gitignored payloads. This is the one probe
 ``tests/test_import_discipline.py`` lets import ``duckdb`` (R270); ``src/volab`` never does.
 
 The coverage figures are what Dhruv decides h=1 and ``MIN_STRIKES`` from. "Usable strikes" is
@@ -34,8 +41,18 @@ import duckdb
 import pandas as pd
 
 from volab.config import load_settings
-from volab.ingest.option_mfiv import bracketing_expiries, usable_strikes
-from volab.sessions import get_calendar, nth_session_after
+from volab.features.build import B1_HORIZONS, MFIV_SERIES, RATE_SERIES, VALUE_COLUMN
+from volab.ingest import INGEST_FLOOR, archive_payload
+from volab.ingest.curate import FRED_DATASET
+from volab.ingest.option_mfiv import (
+    bracketing_expiries,
+    mfiv,
+    payload_body,
+    to_vix_points,
+    usable_strikes,
+)
+from volab.panel import load_exogenous
+from volab.sessions import get_calendar, nth_session_after, sessions_between
 
 MIRROR_URL = "https://github.com/anahatsingh-ui/options-dataset-hist"
 REPO = Path(__file__).resolve().parents[1]
@@ -146,6 +163,69 @@ def coverage(mirror: Path, symbol: str, year: int, horizons: tuple[int, ...]) ->
     }
 
 
+def derive(
+    mirror: Path,
+    symbol: str,
+    horizons: tuple[int, ...],
+    rates: pd.Series,
+    sessions: Sequence[dt.date],
+) -> dict[int, pd.Series]:
+    """MFIV in VIX points per horizon, indexed by ``sessions``; null where it cannot be computed.
+
+    The value for session ``d`` reads only ``d``'s chain, and the latest rate (percent, indexed by
+    ``as_of``) with ``as_of <= d``. Null when ``d`` has no chain rows, no rate is known yet, no
+    pair of expiries brackets ``h`` sessions ahead, or a leg has too few strikes. Nothing is filled.
+    Chain years outside ``sessions`` are never read.
+    """
+    calendar = get_calendar(load_settings())
+    known = rates.dropna().sort_index()
+    out = {h: pd.Series(float("nan"), index=list(sessions), dtype="float64") for h in horizons}
+    wanted = set(sessions)
+    for year in sorted({day.year for day in sessions}):
+        path = mirror / symbol.lower() / f"options_{year}.parquet"
+        if not path.is_file():
+            continue
+        for month in _months(path, year):
+            for day, chain in month.groupby("date"):
+                prior = known[known.index <= day]
+                if day not in wanted or prior.empty:
+                    continue
+                rate = float(prior.iloc[-1]) / 100
+                asof = _close(day)
+                for h in horizons:
+                    target = _close(nth_session_after(calendar, day, h))
+                    sigma2 = mfiv(chain, asof, target, rate)
+                    if sigma2 is not None:
+                        out[h][day] = to_vix_points(sigma2)
+    return out
+
+
+def _derive(mirror: Path, symbols: Sequence[str]) -> None:
+    settings = load_settings()
+    end = settings.splits.dev_end
+    frame = load_exogenous(settings, FRED_DATASET, (RATE_SERIES,), VALUE_COLUMN, end=end)
+    if frame is None:
+        raise SystemExit(f"{RATE_SERIES} is not in the store; fetch, build-raw and curate it first")
+    rates = frame.drop_duplicates("as_of", keep="last").set_index("as_of")[VALUE_COLUMN]
+    sessions = sessions_between(get_calendar(settings), INGEST_FLOOR, end)
+    commit = manifest(mirror)["commit"]
+    stamp = dt.datetime.now(dt.UTC)
+    for symbol in symbols:
+        for h, values in derive(mirror, symbol, B1_HORIZONS, rates, sessions).items():
+            name = MFIV_SERIES[(symbol, h)]
+            path = archive_payload(
+                payload_body(name, values),
+                source="option_mfiv",
+                symbol=name,
+                fetched_at=stamp,
+                extension="csv",
+                source_url=f"derived://{MIRROR_URL}@{commit}",
+                settings=settings,
+            )
+            kept = int(values.notna().sum())
+            print(f"{name}\t{kept}/{len(values)} sessions\t{path or 'nothing new'}", flush=True)
+
+
 def _look(mirror: Path, symbols: Sequence[str], years: Sequence[int]) -> None:
     header = ["sym", "year", "days", "exp", "strk"]
     header += [f"br_h{h}" for h in HORIZONS]
@@ -170,8 +250,13 @@ def main(argv: Sequence[str] | None = None) -> None:
     look.add_argument("--mirror", type=Path, required=True)
     look.add_argument("--symbols", nargs="+", default=list(SYMBOLS))
     look.add_argument("--years", nargs="+", type=int, default=list(YEARS))
+    made = sub.add_parser("derive", help="archive the MFIV payloads (gitignored)")
+    made.add_argument("--mirror", type=Path, required=True)
+    made.add_argument("--symbols", nargs="+", default=list(SYMBOLS))
     args = parser.parse_args(argv)
-    if args.command == "manifest":
+    if args.command == "derive":
+        _derive(args.mirror, args.symbols)
+    elif args.command == "manifest":
         MANIFEST.write_text(json.dumps(manifest(args.mirror), indent=2, sort_keys=True) + "\n")
         print(f"wrote {MANIFEST.relative_to(REPO)}", file=sys.stderr)
     else:

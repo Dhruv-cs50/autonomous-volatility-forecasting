@@ -103,11 +103,27 @@ VVIX_SERIES = "VVIX"
 OWN_IV_SERIES: dict[str, str] = {"SPY": "VIX", "QQQ": "VXN", "IWM": "RVX"}
 IV_H66_SERIES = "VIX3M"
 MATCHED_IV_SERIES: tuple[str, ...] = ("VXN", "RVX", "VIX3M")
+# Each ETF's own model-free implied variance at h sessions, in VIX points (B1, exploratory; R270).
+# Derived from the option mirror by ``tools/option_mirror.py derive``; h=1 is dropped.
+B1_HORIZONS: tuple[int, ...] = (5, 22, 66)
+MFIV_SERIES: dict[tuple[str, int], str] = {
+    (subject, h): f"MFIV_{subject}_{h}" for subject in ("SPY", "QQQ", "IWM") for h in B1_HORIZONS
+}
+# The 3-month T-bill rate MFIV discounts at. Read only by the derivation, never by the feature
+# panel; named here because ``settings.exogenous`` must list it to be fetched.
+RATE_SERIES = "DTB3"
 FRED_SERIES: dict[str, str] = {"baa10y": "BAA10Y", "dgs10": "DGS10", "t10y2y": "T10Y2Y"}
 # Named rather than inferred: the panel holds one symbol's bars beside these, and a typo'd
 # ticker must not be able to pass itself off as an exogenous series or as the subject.
 EXOGENOUS_SERIES: frozenset[str] = frozenset(
-    {*IV_SERIES.values(), VVIX_SERIES, *MATCHED_IV_SERIES, *FRED_SERIES.values()}
+    {
+        *IV_SERIES.values(),
+        VVIX_SERIES,
+        *MATCHED_IV_SERIES,
+        *MFIV_SERIES.values(),
+        *FRED_SERIES.values(),
+        RATE_SERIES,
+    }
 )
 # Sessions in a year, for scaling an annualised implied vol to a horizon variance.
 SESSIONS_PER_YEAR = 252
