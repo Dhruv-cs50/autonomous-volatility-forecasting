@@ -41,6 +41,8 @@ import volab.walkforward as wf
 import volab.walkforward.__main__ as walkforward_cli
 from volab.compare import MC_ERROR_CEILING_PERCENT, analyse, describe, multiple, series_source
 from volab.compare.cohorts import (
+    B1_MFIV,
+    B1_MFIV_H66,
     COHORTS,
     MATCHED_IV,
     MATCHED_IV_H66,
@@ -643,7 +645,7 @@ def _contenders(
     rng = np.random.default_rng(seed + 100)
     columns = {
         name: common + gap + 0.3 * rng.normal(size=n)
-        for name, gap in zip("abcdefgh", gaps, strict=False)
+        for name, gap in zip("abcdefghijkl", gaps, strict=False)
     }
     return _series(columns, horizon=q * 5 + 1)
 
@@ -1595,6 +1597,8 @@ def test_the_shootout_cohort_is_the_seven_contestants_and_begins_with_har_levels
         PHASE3_IV.name: PHASE3_IV,
         MATCHED_IV.name: MATCHED_IV,
         MATCHED_IV_H66.name: MATCHED_IV_H66,
+        B1_MFIV.name: B1_MFIV,
+        B1_MFIV_H66.name: B1_MFIV_H66,
     } == COHORTS
     for cohort in COHORTS.values():
         # ``training_rows`` is the first contestant's ``observations`` (R87).
@@ -1687,9 +1691,11 @@ def test_a_second_horizon_limited_contestant_stays_out_of_the_multistep_cohort()
 
 def test_answering_names_the_registered_cohorts_that_can_answer_a_horizon() -> None:
     matched = (MATCHED_IV.name, MATCHED_IV_H66.name)
-    assert answering(22) == (MULTISTEP.name, PHASE3_IV.name, *matched)
-    assert answering(1) == (SHOOTOUT.name, MULTISTEP.name, PHASE3_IV.name, *matched)
-    assert answering(66) == (MULTISTEP.name, MATCHED_IV_H66.name)
+    b1 = (B1_MFIV.name, B1_MFIV_H66.name)
+    assert answering(22) == (MULTISTEP.name, PHASE3_IV.name, *matched, *b1)
+    # B1 has no h=1 column (R270); a prefix Domain still claims h=1, pending the master's ruling.
+    assert answering(1) == (SHOOTOUT.name, MULTISTEP.name, PHASE3_IV.name, *matched, *b1)
+    assert answering(66) == (MULTISTEP.name, MATCHED_IV_H66.name, B1_MFIV_H66.name)
     wide = Cohort("wide", BASELINE_COHORT.models)
     assert answering(22, {"narrow": TOY_LIMITED, "wide": wide}) == ("wide",)
     assert answering(22, {"narrow": TOY_LIMITED}) == ()

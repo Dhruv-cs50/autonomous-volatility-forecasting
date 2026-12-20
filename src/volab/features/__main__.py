@@ -32,6 +32,7 @@ from volab.features.build import (
     FRED_SERIES,
     IV_SERIES,
     MATCHED_IV_SERIES,
+    MFIV_SERIES,
     VALUE_COLUMN,
     VVIX_SERIES,
     build_features,
@@ -59,7 +60,12 @@ from volab.store import write_features
 FEATURE_SET = "har_daily"
 
 _KEYS: tuple[str, ...] = tuple(MANDATORY_COLUMNS)
-_VIX_SERIES: tuple[str, ...] = (*IV_SERIES.values(), VVIX_SERIES, *MATCHED_IV_SERIES)
+_VIX_SERIES: tuple[str, ...] = (
+    *IV_SERIES.values(),
+    VVIX_SERIES,
+    *MATCHED_IV_SERIES,
+    *MFIV_SERIES.values(),
+)
 _FRED_SERIES: tuple[str, ...] = tuple(FRED_SERIES.values())
 
 

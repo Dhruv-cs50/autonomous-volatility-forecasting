@@ -68,3 +68,13 @@ Assumptions made:
 - R270 is the only number used.
 Blockers or decisions needed from master: none.
 Next: Tasks 3-5, once the master says A merged (merge origin/main first).
+
+---
+REPORT WS-C | PROGRESS | sprint 2
+Done: S5 merge origin/main (d5df21f), working store to dev_end; S6 Task 3 (6a7a37c); S7 Task 4: MFIV_COLUMNS (mfiv_own_h{5,22,66}, mfiv_var_own_h*), panel MFIV_READS, har_rv_mfiv on MFIV_DOMAIN, cohorts b1-mfiv and b1-mfiv-h66, columns excluded from agent VOCABULARY.
+Evidence: 812 passed (vocabulary, features_build, ingest_cli, matched_iv_features, mfiv_features_and_model, compare, features_cli, conftest_policy, config, import_discipline); ruff check/format clean; mypy clean.
+Files changed: src/volab/{agent/vocabulary.py, compare/cohorts.py, features/__main__.py, features/build.py, models/iv.py, panel.py}; tests/{carved.py, conftest.py, test_agent_vocabulary.py, test_compare.py, test_features_build.py, test_ingest_cli.py, test_load_truncation.py, test_matched_iv_features.py, test_mfiv_features_and_model.py (new)}.
+Interface changes: FEATURE_COLUMNS gains 6 columns at the end; COHORTS gains two entries; config exogenous gains DTB3 + 9 MFIV series.
+Assumptions made: DTB3 is in settings.exogenous for the derive tool only; the panel does not read it (test_load_truncation counts panel series without it).
+Blockers or decisions needed from master: (1) Dhruv's yes to download FRED DTB3 (https://fred.stlouisfed.org/graph/fredgraph.csv?id=DTB3, ~0.35-0.40 MB, into tracked data/vendor_payloads/fred/DTB3/), or rate 0 as a recorded limitation. (2) Domain h=1: (a) additive Domain.horizons in models/base.py (my lean) or (b) ModelSkip at h=1, no base.py change. test_compare currently pins answering(1) including b1 cohorts.
+Next: Task 5 on (1); the h=1 fix on (2).

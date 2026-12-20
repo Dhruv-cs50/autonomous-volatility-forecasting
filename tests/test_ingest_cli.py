@@ -50,7 +50,9 @@ VERBS = ("fetch", "build-raw", "curate", "backfill")
 # Spelled out rather than read from the CLI, so a change to the plan is a change to this file.
 UNIVERSE = ("SPY", "QQQ", "IWM")
 VIX_FAMILY = ("VIX", "VIX9D", "VIX1D", "VVIX", "VXN", "RVX", "VIX3M")
-FRED_FAMILY = ("BAA10Y", "DGS10", "T10Y2Y")
+FRED_FAMILY = ("BAA10Y", "DGS10", "T10Y2Y", "DTB3")
+# Derived by tools/option_mirror.py, never fetched (R270): backfill can only skip them.
+MFIV_FAMILY = tuple(f"MFIV_{symbol}_{h}" for symbol in UNIVERSE for h in (5, 22, 66))
 FULL_PLAN = (
     [("nasdaq_bars", symbol) for symbol in UNIVERSE]
     + [("nasdaq_dividends", symbol) for symbol in UNIVERSE]
@@ -345,6 +347,7 @@ def test_curate_skips_every_series_with_no_raw_data_and_exits_zero(
         [f"bars/{symbol}: {SKIPPED}" for symbol in UNIVERSE]
         + [f"vix/{symbol}: {SKIPPED}" for symbol in VIX_FAMILY]
         + [f"fred/{symbol}: {SKIPPED}" for symbol in FRED_FAMILY]
+        + [f"mfiv/{symbol}: {SKIPPED}" for symbol in MFIV_FAMILY]
     )
     assert not (Path(synthetic_store.root) / Tier.CURATED.value).exists()
 
@@ -406,7 +409,7 @@ def test_curate_types_raw_but_does_not_replay_the_archive(
 
     assert cli.main(["curate"]) == 0
 
-    assert len([line for line in _lines(capsys) if line.endswith(SKIPPED)]) == 13
+    assert len([line for line in _lines(capsys) if line.endswith(SKIPPED)]) == 23
     assert not (Path(synthetic_store.root) / Tier.RAW.value).exists()
     assert not (Path(synthetic_store.root) / Tier.CURATED.value).exists()
 
@@ -882,7 +885,7 @@ def _install_stage_spies(monkeypatch: pytest.MonkeyPatch, events: list[str]) -> 
         return 0
 
     def curator(kind: str) -> Callable[..., int]:
-        def curate(symbol: str, *, end: dt.date, settings: object) -> int:
+        def curate(symbol: str, *, end: dt.date, settings: object, source: str = "") -> int:
             events.append(f"curate:{kind}:{symbol}")
             return 0
 
@@ -910,8 +913,8 @@ def test_backfill_runs_fetch_then_build_raw_then_curate(monkeypatch: pytest.Monk
 
     assert cli.main(["backfill"]) == 0
 
-    assert _stages(events) == ["fetch"] * 16 + ["build_raw"] * 5 + ["curate"] * 13
-    assert events[16] == "build_raw:nasdaq_bars:SPY,QQQ,IWM"
+    assert _stages(events) == ["fetch"] * 17 + ["build_raw"] * 5 + ["curate"] * 23
+    assert events[17] == "build_raw:nasdaq_bars:SPY,QQQ,IWM"
 
 
 def test_a_fetch_failure_does_not_stop_backfills_later_stages_but_fails_the_run(
@@ -930,7 +933,7 @@ def test_a_fetch_failure_does_not_stop_backfills_later_stages_but_fails_the_run(
 
     assert cli.main(["backfill"]) == 1
 
-    assert _stages(events) == ["fetch"] * 16 + ["build_raw"] * 5 + ["curate"] * 13
+    assert _stages(events) == ["fetch"] * 17 + ["build_raw"] * 5 + ["curate"] * 23
     assert "fred/BAA10Y: FAILED ConnectionError: fred is serving a maintenance page" in _lines(
         capsys
     )
@@ -964,8 +967,10 @@ def test_backfill_end_to_end_from_an_empty_store(
     for symbol in VIX_FAMILY:
         assert _curated(synthetic_store, VIX_DATASET, symbol) == VIX_SESSIONS
     assert len(_curated(synthetic_store, FRED_DATASET, "BAA10Y")) == fred_curated
+    derived = [f"mfiv/{symbol}: {SKIPPED}" for symbol in MFIV_FAMILY]
+    assert all(line in output for line in derived), "backfill never derives MFIV"
     if fred_body is None:
-        assert not any(SKIPPED in line for line in output)
+        assert not any(SKIPPED in line for line in output if line not in derived)
     else:
         assert all(f"fred/{symbol}: {SKIPPED}" in output for symbol in FRED_FAMILY)
         assert _partition_dates(synthetic_store, Tier.RAW, "fred", "BAA10Y") == []

@@ -142,6 +142,8 @@ def synthetic_store(tmp_path: Path) -> SyntheticStore:
             "BAA10Y",
             "DGS10",
             "T10Y2Y",
+            "DTB3",
+            *(f"MFIV_{symbol}_{h}" for symbol in ("SPY", "QQQ", "IWM") for h in (5, 22, 66)),
         ),
         calendar="XNYS",
         splits=Splits(

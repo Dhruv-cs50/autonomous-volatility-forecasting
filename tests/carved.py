@@ -59,6 +59,8 @@ def settings_at(root: Path) -> Settings:
             "BAA10Y",
             "DGS10",
             "T10Y2Y",
+            "DTB3",
+            *(f"MFIV_{symbol}_{h}" for symbol in ("SPY", "QQQ", "IWM") for h in (5, 22, 66)),
         ),
         calendar="XNYS",
         splits=SPLITS,

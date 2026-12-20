@@ -56,12 +56,14 @@ from vintage_rules import vintage_violations
 import volab.panel as panel_module
 from volab.config import Settings
 from volab.errors import DatasetNotFound
+from volab.features.build import RATE_SERIES
 from volab.identity import first_difference
 from volab.ingest.curate import BARS_DATASET, FRED_DATASET
 from volab.panel import (
     EXOGENOUS_READS,
     KEYS,
     MATCHED_IV_READS,
+    MFIV_READS,
     as_of_dates,
     load_curated_panel,
     load_exogenous,
@@ -81,7 +83,7 @@ _VINTAGE_NAME = {BARS_DATASET: "nasdaq_bars", FRED_DATASET: "fred"}
 # ``(dataset, series, payload column)`` for every exogenous series the settings name.
 EXOGENOUS: list[tuple[str, str, str]] = [
     (dataset, name, column)
-    for dataset, names, column in (*EXOGENOUS_READS, *MATCHED_IV_READS)
+    for dataset, names, column in (*EXOGENOUS_READS, *MATCHED_IV_READS, *MFIV_READS)
     for name in names
 ]
 EXOGENOUS_IDS = [item[1] for item in EXOGENOUS]
@@ -354,6 +356,8 @@ def test_a_panel_load_makes_one_read_per_series_plus_bars_all_at_the_cutoff(
     assert day < settings.splits.dev_end
     served.calls.clear()
     load_curated_panel(settings, "SPY", end=day)
-    assert len(served.calls) == 1 + len(settings.exogenous), served.calls
+    # DTB3 is configured for tools/option_mirror.py derive only; the panel never reads it (R271).
+    panel_series = [name for name in settings.exogenous if name != RATE_SERIES]
+    assert len(served.calls) == 1 + len(panel_series), served.calls
     assert {end for _, end in served.calls} == {day}
     assert {dataset for dataset, _ in served.calls} == {BARS_DATASET, *(i[0] for i in EXOGENOUS)}

@@ -19,6 +19,7 @@ from volab.features.build import (
     FEATURE_COLUMNS,
     MATCHED_IV_COLUMNS,
     MATCHED_IV_SERIES,
+    MFIV_COLUMNS,
     SESSIONS_PER_YEAR,
     build_features,
 )
@@ -115,7 +116,8 @@ def test_existing_columns_do_not_move(synthetic: Synthetic, subject: str) -> Non
     panel = _as(synthetic.panel, subject)
     with_series = _build(panel, synthetic)
     without = _build(_without(panel, MATCHED_IV_SERIES), synthetic)
-    existing = ["ts", "as_of", "symbol", "ingested_at", *FEATURE_COLUMNS[:-4]]
+    before = FEATURE_COLUMNS[: FEATURE_COLUMNS.index(MATCHED_IV_COLUMNS[0])]
+    existing = ["ts", "as_of", "symbol", "ingested_at", *before]
     pd.testing.assert_frame_equal(with_series[existing], without[existing], check_exact=True)
 
 
@@ -172,7 +174,9 @@ def test_registered_forecasts_do_not_move(synthetic: Synthetic) -> None:
 
 def test_the_new_columns_are_last_and_out_of_vocabulary() -> None:
     assert MATCHED_IV_COLUMNS == ("iv_own_h22", "iv_var_own_h22", "iv_h66", "iv_var_h66")
-    assert FEATURE_COLUMNS[-4:] == MATCHED_IV_COLUMNS
+    # Last when added; B1's MFIV columns (R270) now follow them.
+    start = FEATURE_COLUMNS.index(MATCHED_IV_COLUMNS[0])
+    assert FEATURE_COLUMNS[start:] == (*MATCHED_IV_COLUMNS, *MFIV_COLUMNS)
     assert set(MATCHED_IV_COLUMNS).isdisjoint(VOCABULARY)
     refused = refusal_of(good(extra_regressors=["iv_own_h22"]))
     assert refused.code is RefusalCode.OUT_OF_VOCABULARY and "iv_own_h22" in str(refused)
