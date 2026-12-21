@@ -28,13 +28,19 @@ for (at, sha, dirty, every, first), n in sorted(runs.items()):
     print(f"  {at}  sha {sha}  dirty {dirty}  stride {every}  from {first}: {n}")
 dirty = sum(t["git_dirty"] for t in trials)
 holdout_run = [t for t in trials if t["first_origin"] > "2025-12-31"]
-print(f"total {len(trials)}; dirty {dirty}; holdout run {len(holdout_run)}; before it {len(trials) - len(holdout_run)}")
+# By time, not by subtraction: development runs recorded after the holdout read are not "before it".
+before = [t for t in trials if t["at"] < min(h["at"] for h in holdout_run)]
+after = [t for t in trials if t["at"] > max(h["at"] for h in holdout_run)]
+print(f"total {len(trials)}; dirty {dirty}")
+print(f"before the holdout run {len(before)}; holdout run {len(holdout_run)}; after it {len(after)}")
+print(f"dirty before {sum(t['git_dirty'] for t in before)}; dirty after {sum(t['git_dirty'] for t in after)}")
 
 print("\n## agent ledgers")
 cohorts = {a["cohort"] for a in agent}
 sprints = {c.rsplit("-", 1)[0] for c in cohorts}
 print(f"agent trials {len(agent)}; cohorts {len(cohorts)}; sprints {len(sprints)}")
 print(f"agent comparisons {len(agent_comparisons)}")
+print(f"all trial ledgers together {len(trials) + len(agent)}")
 
 print("\n## comparisons.jsonl")
 print(f"total {len(comparisons)}; holdout run {sum(c['at'].startswith('2026-12-14') for c in comparisons)}")
@@ -52,8 +58,9 @@ for c in comparisons:
         print(f"  {c['symbol']}: {len(c['mcs']['sizes']['0.1']['members'])} of {len(c['contestants'])}, origins {c['origins']}")
 
 # The figures docs/paper.md states. If one fails, the paper is stale, not the ledger wrong.
-assert len(trials) == 564 and dirty == 108 and len(holdout_run) == 150
+assert len(trials) == 654 and dirty == 150
+assert len(before) == 414 and len(holdout_run) == 150 and len(after) == 90
 assert len(agent) == 48 and len(cohorts) == 12 and len(sprints) == 4
-assert len(comparisons) == 76 and len(agent_comparisons) == 24
+assert len(comparisons) == 88 and len(agent_comparisons) == 24
 assert len(access) == 81 and looks == 39
 print("\nall stated figures hold")

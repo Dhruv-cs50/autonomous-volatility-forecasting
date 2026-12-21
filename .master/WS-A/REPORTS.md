@@ -104,3 +104,25 @@ Next: idle; the open decisions from the DONE report stand.
 Master relayed Dhruv's choices: (1) hazard -> "union_by_name, own PR (Recommended)", made by WS-D; WS-A does not touch store.py. (2) #43 -> "Yes, after the store fix (Recommended)"; 18ce7c7 accepted as is. (3) matched-iv -> "Run after #43 merges"; not run yet. On master's word that #43 merged: merge origin/main, send the exact evaluation commands to master first, then run in the dev-only store, commit ledger lines, open a separate "Record ..." PR.
 State: agent/matched-iv even with origin/main (4351a0a). Idle.
 
+## REPORT WS-A | BLOCKED | record-matched-iv (sent to master by message; logged here late, 2026-12-20)
+
+Done: the first matched-iv run, at the cohort's default horizons, exited 2 at SPY h=1 after 12 s. VIX1D starts 2022-05-13, so iv_var_h1 lacks 250 training sessions before 2023-05-16. Nothing was counted (ledgers still 564/76); the second run never started.
+Decision: Dhruv chose "h=22 and h=66 only" in the WS-A chat; master relayed the same choice.
+
+## REPORT WS-A | DONE | record-matched-iv (2026-12-20)
+
+Done: both approved runs, once each, on 6937ea9. PR https://github.com/Dhruv-cs50/autonomous-volatility-forecasting/pull/45 open, NOT merged. Decision R251.
+Verdict: no measurable difference between own-index IV (VXN, RVX) and VIX for QQQ and IWM at h=22. SPY h=22 is an exact duplicate, so its confidence set refuses. h=66 inconclusive (n_eff about 17).
+Evidence: ledgers 654/88, append-only; truncation equivalence at every origin; 48 repeated non-GARCH lines exact, 24 GARCH within 6e-06; 328 targeted tests passed. Whole suite not run locally.
+Files changed: data/trials.jsonl, data/comparisons.jsonl, docs/superpowers/phase5-decisions.md, docs/matched-iv-sprint-board.md, .master/WS-A/.
+Interface changes: none.
+Limits: h=66 lines carry git_dirty true (the first run had appended to the tracked ledgers); split by year not checked.
+Next: idle. Merging #45 is Dhruv's decision.
+
+## REPORT WS-A | DONE | paper counts for #45 (2026-12-20)
+
+Done: docs/paper.md and docs/paper/ledger_counts.py updated (7a10fbe) under master's one-off grant. The script ends with "all stated figures hold": 654 trials (414 before the holdout run by time, 150 in it, 90 after), 150 dirty (108 + 42), 88 comparisons, 702 trials across all ledgers.
+Beyond the listed edits: paper section 2.6 ("no Phase 3 results") and the section 8 lead ("None of the following has results") were made false by R251, so both were reworded.
+Correction: earlier number-uniqueness and quoted-total searches used git grep -E with \b, which matches nothing on this machine. Redone with -w: R251 is used only on this branch.
+Next: idle. Merging #45 is Dhruv's decision.
+

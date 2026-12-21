@@ -1913,6 +1913,83 @@ without post-`dev_end` partitions, so neither saw it. The fix is outside this bu
 (`union_by_name` in `store._scan`, or rebuilding the holdout partitions) and is left to Dhruv;
 until then, do not run `features build` in a store that holds old-schema holdout partitions.
 
+## R251 — the matched-iv cohorts are recorded at h=22 and h=66: own-index implied vol shows no measurable difference from VIX
+
+**Verdict: no measurable difference.** For QQQ and IWM at h=22, `har_rv_iv_own` (VXN, RVX) and
+`har_rv_iv` (VIX) are both in the 90% model confidence set under QLIKE and under MSE, and no
+Diebold-Mariano test between them finds a difference at 5% in both of its columns. Development window, 247 origins from 2021-01-04 to
+2025-11-25 at stride 5, about 49 effective observations. This record adds 90 trials and 12
+comparisons, which takes the reported ledgers to 654 and 88.
+
+**What ran.** Once each, on `6937ea9`, in the `vol-lab-matched-iv` worktree's own store, reads
+stopping at `dev_end`:
+
+- `python -m volab.compare run --cohort matched-iv --horizon 22` (48 trials, 6 comparisons, 321 s)
+- `python -m volab.compare run --cohort matched-iv-h66 --horizon 66` (42 trials, 6 comparisons, 304 s)
+
+Everything else is the CLI default, as in the 2026-10-28 cohort records.
+
+**Why not h=1 and h=5.** The first attempt, `--cohort matched-iv` at its default horizons, was
+refused at SPY h=1 before anything was counted: VIX1D starts on 2022-05-13, so `iv_var_h1` has 250
+usable training sessions only from 2023-05-16, and 119 of the 251 requested origins precede that.
+At h=1 and h=5 `har_rv_iv_own` reads the same columns as `har_rv_iv` for every symbol, so trials
+there would count a duplicate. Dhruv chose h=22 and h=66 only on 2026-12-20.
+
+**Expected in advance.** Written before any result was read: both in the 90% set for QQQ and IWM at
+h=22, with no measurable difference. What would have changed a decision was `har_rv_iv_own` in the
+90% set with `har_rv_iv` excluded, or DM in its favour at p < 0.05, for QQQ or IWM, consistent under
+both losses. Neither happened.
+
+**h=22, own index against VIX.** Differences are `har_rv_iv` minus `har_rv_iv_own`, so positive
+favours the own index. The two p-values are the headline and Bartlett columns; the harness makes
+a claim only where both agree.
+
+| Symbol | Loss | `har_levels` | `har_rv_iv` | `har_rv_iv_own` | Difference | DM p | 90% set |
+|--------|-------|-------------|-------------|-----------------|------------|------|---------|
+| QQQ | QLIKE | -4.4798 | -4.4780 | -4.5026 | +0.0246 | 0.067 / 0.026, columns disagree | both in |
+| QQQ | MSE | 1.537e-05 | 1.444e-05 | 1.338e-05 | +1.05e-06 | 0.222 / 0.126 | both in |
+| IWM | QLIKE | -4.3747 | -4.3695 | -4.3852 | +0.0157 | 0.457 / 0.368 | both in |
+| IWM | MSE | 8.019e-06 | 9.328e-06 | 7.794e-06 | +1.53e-06 | 0.175 / 0.232 | both in |
+| SPY | QLIKE | -5.0094 | -5.0347 | -5.0347 | 0 | refused: identical | refused |
+| SPY | MSE | 8.870e-06 | 8.081e-06 | 8.081e-06 | 0 | refused: identical | refused |
+
+The own index has the lower loss in all four QQQ and IWM cells. That is a direction, not a result.
+Against `har_levels`, it is significantly better in one of the four (QQQ MSE, p = 0.039 / 0.037), but the SPA
+test, which allows for the number of contestants, does not reject `har_levels` in any h=22 cell
+(consistent p from 0.11 to 0.85).
+
+**SPY at h=22 is also a duplicate.** SPY's own index is VIX, so the two contestants' losses are
+identical there. The confidence set refuses identical contestants, so `matched-iv` has **no
+confidence set for SPY at h=22** at either size. A later cohort should leave one of the two out for
+SPY.
+
+**h=66 is inconclusive.** With 238 origins and about 17 effective observations, the 90% confidence
+set is refused (it needs 20) and no DM or SPA result is claimed. `har_rv_iv` cannot answer h=66, so
+these cells compare VIX3M with the HAR and GARCH models, not own-index with VIX, and VIX3M is an S&P
+500 index for all three symbols. IWM is the most favourable: `har_rv_iv_own` is alone in the 75% set
+under both losses. SPY and QQQ do not repeat that. The p-values below compare the two models in the
+table; the harness claims none of them, IWM's included, because the effective sample is too small.
+
+| Symbol | Loss | `har_levels` | `har_rv_iv_own` | DM p (n_eff about 17, none claimed) |
+|--------|-------|-------------|-----------------|-------------------|
+| SPY | QLIKE | -3.8407 | -3.8378 | 0.649 / 0.549 |
+| SPY | MSE | 4.527e-05 | 4.548e-05 | 0.863 / 0.828 |
+| QQQ | QLIKE | -3.3101 | -3.3157 | 0.382 / 0.268 |
+| QQQ | MSE | 9.267e-05 | 8.836e-05 | 0.085 / 0.097 |
+| IWM | QLIKE | -3.2781 | -3.2882 | 0.044 / 0.020 |
+| IWM | MSE | 3.462e-05 | 2.990e-05 | 0.057 / 0.024 |
+
+**Checks.** No origin was skipped or refused; QLIKE dropped 1 origin for SPY h=22, 1 for QQQ h=66
+and 3 for SPY h=66. Truncation equivalence held at every origin (247 of 247 and 238 of 238, per
+symbol). Of the 72 new trial lines whose model, symbol, horizon and loss were already on the ledger,
+the 48 non-GARCH ones equal an earlier line exactly and the 24 GARCH ones are within 6e-06 relative
+of the nearest one. Recalibration does not explain the gap: `har_levels_mz` has a higher loss than
+`har_levels` in all 12 cells.
+
+**Two limits.** The h=66 lines carry `git_dirty: true`, because the first run had already appended
+to the two tracked ledgers; nothing else differed from `6937ea9`. The split by year was not checked:
+the ledger holds no per-origin losses, and getting them would mean another evaluation.
+
 ## R270 — B1-1: h=1 dropped, `MIN_STRIKES = 10`, and the option mirror read only by one exempted probe
 
 **Dhruv's ruling, 2026-12-17, relayed by the master session.** He was asked three questions,
