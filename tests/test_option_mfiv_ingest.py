@@ -6,6 +6,7 @@ Synthetic data only: a two-date mirror in ``tmp_path`` and the synthetic store.
 from __future__ import annotations
 
 import datetime as dt
+import gzip
 import importlib.util
 import math
 import subprocess
@@ -17,9 +18,11 @@ import pytest
 
 from volab.config import load_settings
 from volab.features.build import B1_HORIZONS, MFIV_SERIES, RATE_SERIES
-from volab.ingest import fetch_source
-from volab.ingest.option_mfiv import parse_mfiv, payload_body
+from volab.ingest import archive_payload, build_raw, fetch_source
+from volab.ingest.curate import curate_fred
+from volab.ingest.option_mfiv import mfiv, parse_mfiv, payload_body, to_vix_points
 from volab.reveal import canary_keys, expected_looks, plan
+from volab.sessions import get_calendar, nth_session_after
 
 REPO = Path(__file__).resolve().parents[1]
 TOOL = REPO / "tools" / "option_mirror.py"
@@ -116,6 +119,51 @@ def test_no_rate_known_yet_is_null(tool: ModuleType, tmp_path: Path) -> None:
     later = _rates((TUESDAY + dt.timedelta(1), 5.0))
     out = tool.derive(_mirror(tmp_path / "m"), "SPY", (22,), later, [TUESDAY])
     assert math.isnan(out[22][TUESDAY])
+
+
+@pytest.mark.parametrize("percent", ["5.24", "-0.05"])
+def test_the_command_reads_the_store_and_a_blank_day_uses_the_rate_before_it(
+    tool: ModuleType,
+    synthetic_store,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+    percent: str,
+) -> None:
+    """The whole path, because the store hands ``as_of`` back as ``datetime64`` and not a date.
+
+    On Tuesday the rate is Friday's: Monday's field is blank, as FRED leaves a holiday, and
+    Tuesday's own 9% is not knowable until Wednesday. It is a percentage, and may be negative.
+    """
+    settings = synthetic_store.settings
+    tuesday, after_dev_end = dt.date(2023, 12, 12), dt.date(2024, 1, 9)
+    body = f"observation_date,DTB3\n2023-12-08,{percent}\n2023-12-11,\n2023-12-12,9.00\n"
+    archive_payload(
+        body.encode(),
+        source="fred",
+        symbol=RATE_SERIES,
+        fetched_at=dt.datetime(2024, 2, 1, tzinfo=dt.UTC),
+        extension="csv",
+        source_url="https://example.test/DTB3",
+        settings=settings,
+    )
+    build_raw("fred", symbols=[RATE_SERIES], settings=settings)
+    curate_fred(RATE_SERIES, end=settings.splits.dev_end, settings=settings)
+    mirror = settings.storage_root / "mirror"
+    (mirror / "spy").mkdir(parents=True)
+    for day in (tuesday, after_dev_end):
+        _day(day, 0.2).to_parquet(mirror / "spy" / f"options_{day.year}.parquet")
+    monkeypatch.setattr(tool, "load_settings", lambda: settings)
+    monkeypatch.setattr(tool, "manifest", lambda _: {"commit": "abc"})
+
+    tool._derive(mirror, ["SPY"])
+
+    (chain,) = tool._months(mirror / "spy" / "options_2023.parquet", 2023)
+    target = tool._close(nth_session_after(get_calendar(settings), tuesday, 22))
+    sigma2 = mfiv(chain, tool._close(tuesday), target, float(percent) / 100)
+    assert sigma2 is not None
+    root = settings.storage_root / "vendor_payloads" / "option_mfiv" / "MFIV_SPY_22"
+    (payload,) = root.glob("*.csv.gz")
+    lines = gzip.decompress(payload.read_bytes()).decode().split()
+    assert lines == ["DATE,MFIV_SPY_22", f"12/12/2023,{to_vix_points(sigma2)!r}"]
 
 
 def test_a_missing_or_unbracketed_day_is_null_not_filled(tool: ModuleType, tmp_path: Path) -> None:

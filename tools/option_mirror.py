@@ -51,7 +51,7 @@ from volab.ingest.option_mfiv import (
     to_vix_points,
     usable_strikes,
 )
-from volab.panel import load_exogenous
+from volab.panel import as_of_dates, load_exogenous
 from volab.sessions import get_calendar, nth_session_after, sessions_between
 
 MIRROR_URL = "https://github.com/anahatsingh-ui/options-dataset-hist"
@@ -206,7 +206,8 @@ def _derive(mirror: Path, symbols: Sequence[str]) -> None:
     frame = load_exogenous(settings, FRED_DATASET, (RATE_SERIES,), VALUE_COLUMN, end=end)
     if frame is None:
         raise SystemExit(f"{RATE_SERIES} is not in the store; fetch, build-raw and curate it first")
-    rates = frame.drop_duplicates("as_of", keep="last").set_index("as_of")[VALUE_COLUMN]
+    # The store hands ``as_of`` back as datetime64; ``derive`` compares it with dates.
+    rates = frame.set_index(as_of_dates(frame))[VALUE_COLUMN]
     sessions = sessions_between(get_calendar(settings), INGEST_FLOOR, end)
     commit = manifest(mirror)["commit"]
     stamp = dt.datetime.now(dt.UTC)
