@@ -119,3 +119,10 @@ Interface changes: none.
 Limits: h=66 lines carry git_dirty true (the first run had appended to the tracked ledgers); split by year not checked.
 Next: idle. Merging #45 is Dhruv's decision.
 
+## REPORT WS-A | DONE | paper counts for #45 (2026-12-20)
+
+Done: docs/paper.md and docs/paper/ledger_counts.py updated (7a10fbe) under master's one-off grant. The script ends with "all stated figures hold": 654 trials (414 before the holdout run by time, 150 in it, 90 after), 150 dirty (108 + 42), 88 comparisons, 702 trials across all ledgers.
+Beyond the listed edits: paper section 2.6 ("no Phase 3 results") and the section 8 lead ("None of the following has results") were made false by R251, so both were reworded.
+Correction: earlier number-uniqueness and quoted-total searches used git grep -E with \b, which matches nothing on this machine. Redone with -w: R251 is used only on this branch.
+Next: idle. Merging #45 is Dhruv's decision.
+
