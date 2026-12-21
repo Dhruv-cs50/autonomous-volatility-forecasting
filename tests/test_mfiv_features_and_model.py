@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime as dt
+import itertools
 from unittest import mock
 
 import pandas as pd
@@ -21,7 +22,6 @@ import volab.walkforward as wf
 from volab.agent.vocabulary import VOCABULARY, RefusalCode
 from volab.compare.cohorts import (
     B1_MFIV,
-    B1_MFIV_H66,
     COHORTS,
     MATCHED_IV,
     MATCHED_IV_H66,
@@ -41,7 +41,7 @@ from volab.features.build import (
     build_features,
 )
 from volab.features.targets import HORIZONS, build_targets
-from volab.models.base import Model, TrainingView
+from volab.models.base import Cohort, Model, TrainingView
 from volab.models.iv import MFIV_DOMAIN, har_rv_mfiv
 from volab.sessions import get_calendar
 from volab.walkforward import target_panel_for
@@ -226,23 +226,49 @@ def test_the_full_conformance_suite_passes() -> None:
     )
 
 
-def test_the_b1_cohorts_are_exploratory_and_leave_the_others_alone() -> None:
+def _identical_pairs(cohort: Cohort, subject: str, horizon: int, table: pd.DataFrame) -> list:
+    """Pairs of ``cohort`` that would forecast identically: the HAR plus one implied-variance
+    column (all share ``_fit_matched``), reading the same **values**. Names are not enough: SPY's
+    ``iv_var_own_h22`` is ``iv_var_h22`` under another name, and that pair was the R251 duplicate.
+    """
+    read = {m.name: m.domain.requires_at(horizon) for m in cohort.models if m.domain.per_horizon}
+    assert len(read) >= 2 and all(len(columns) == 1 for columns in read.values())
+    for (column,) in read.values():
+        assert table[column].notna().any(), f"{subject}: {column} is all null, so it proves nothing"
+    return [
+        (one, two)
+        for one, two in itertools.combinations(read, 2)
+        if table[read[one][0]].equals(table[read[two][0]])
+    ]
+
+
+@pytest.mark.parametrize("subject", ["SPY", "QQQ", "IWM"])
+def test_no_two_b1_contestants_read_the_same_values(synthetic: Synthetic, subject: str) -> None:
+    """The confidence set refuses identical contestants, so such a pair spends trials for nothing
+    (R251, R273). ``matched-iv`` is the control: the check must see the pairs R251 met."""
+    panel = _as(synthetic.panel, subject)
+    own = [
+        _series(name, _sessions_of(panel), "close", level)
+        for name, level in (("VXN", 22.0), ("RVX", 27.0), ("VIX3M", 19.0))
+        if name not in set(panel["symbol"])
+    ]
+    table = _build(_with_mfiv(pd.concat([panel, *own], ignore_index=True)), synthetic)
+    for horizon in B1_MFIV.horizons(HORIZONS):
+        assert _identical_pairs(B1_MFIV, subject, horizon, table) == []
+    pair = [("har_rv_iv", "har_rv_iv_own")]
+    assert _identical_pairs(MATCHED_IV, subject, 5, table) == pair
+    assert _identical_pairs(MATCHED_IV, subject, 22, table) == (pair if subject == "SPY" else [])
+
+
+def test_the_b1_cohort_is_exploratory_and_leaves_the_others_alone() -> None:
     assert COHORTS["b1-mfiv"] is B1_MFIV
-    assert COHORTS["b1-mfiv-h66"] is B1_MFIV_H66
-    assert B1_MFIV.contestants == (
-        *MULTISTEP.contestants,
-        "har_rv_iv",
-        "har_rv_iv_own",
-        "har_rv_mfiv",
-    )
-    assert B1_MFIV_H66.contestants == (*MULTISTEP.contestants, "har_rv_iv_own", "har_rv_mfiv")
-    assert B1_MFIV.contestants[0] == B1_MFIV_H66.contestants[0] == "har_levels"  # R87
-    # h=66 leaves ``b1-mfiv`` because of ``har_rv_iv``, not the MFIV contestant.
-    assert B1_MFIV.horizons(HORIZONS) == (5, 22)
-    assert B1_MFIV_H66.horizons(HORIZONS) == (5, 22, 66)
-    for cohort in (B1_MFIV, B1_MFIV_H66):
-        reason = cohort.refusal(1)
-        assert reason is not None and "'har_rv_mfiv' answers h in {5, 22, 66}" in reason
+    assert "b1-mfiv-h66" not in COHORTS, "one cohort, not two (R273)"
+    assert B1_MFIV.contestants == (*MULTISTEP.contestants, "har_rv_iv_own", "har_rv_mfiv")
+    assert "har_rv_iv" not in B1_MFIV.contestants
+    assert B1_MFIV.contestants[0] == "har_levels"  # R87
+    assert B1_MFIV.horizons(HORIZONS) == (5, 22, 66)
+    reason = B1_MFIV.refusal(1)
+    assert reason is not None and "'har_rv_mfiv' answers h in {5, 22, 66}" in reason
     for name, cohort in (
         (SHOOTOUT.name, SHOOTOUT),
         (MULTISTEP.name, MULTISTEP),

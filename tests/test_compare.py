@@ -42,7 +42,6 @@ import volab.walkforward.__main__ as walkforward_cli
 from volab.compare import MC_ERROR_CEILING_PERCENT, analyse, describe, multiple, series_source
 from volab.compare.cohorts import (
     B1_MFIV,
-    B1_MFIV_H66,
     COHORTS,
     MATCHED_IV,
     MATCHED_IV_H66,
@@ -1598,7 +1597,6 @@ def test_the_shootout_cohort_is_the_seven_contestants_and_begins_with_har_levels
         MATCHED_IV.name: MATCHED_IV,
         MATCHED_IV_H66.name: MATCHED_IV_H66,
         B1_MFIV.name: B1_MFIV,
-        B1_MFIV_H66.name: B1_MFIV_H66,
     } == COHORTS
     for cohort in COHORTS.values():
         # ``training_rows`` is the first contestant's ``observations`` (R87).
@@ -1691,11 +1689,10 @@ def test_a_second_horizon_limited_contestant_stays_out_of_the_multistep_cohort()
 
 def test_answering_names_the_registered_cohorts_that_can_answer_a_horizon() -> None:
     matched = (MATCHED_IV.name, MATCHED_IV_H66.name)
-    b1 = (B1_MFIV.name, B1_MFIV_H66.name)
-    assert answering(22) == (MULTISTEP.name, PHASE3_IV.name, *matched, *b1)
-    # B1 has no h=1 column (R270), so neither of its cohorts is offered there (R271).
+    assert answering(22) == (MULTISTEP.name, PHASE3_IV.name, *matched, B1_MFIV.name)
+    # B1 has no h=1 column (R270), so its cohort is not offered there (R271).
     assert answering(1) == (SHOOTOUT.name, MULTISTEP.name, PHASE3_IV.name, *matched)
-    assert answering(66) == (MULTISTEP.name, MATCHED_IV_H66.name, B1_MFIV_H66.name)
+    assert answering(66) == (MULTISTEP.name, MATCHED_IV_H66.name, B1_MFIV.name)
     wide = Cohort("wide", BASELINE_COHORT.models)
     assert answering(22, {"narrow": TOY_LIMITED, "wide": wide}) == ("wide",)
     assert answering(22, {"narrow": TOY_LIMITED}) == ()
