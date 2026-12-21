@@ -43,6 +43,10 @@ __pycache__/
 # stay ignored, because they are derivable from these payloads. See the Phase 1 spec, section 13,
 # and NOTICE for provenance.
 !data/vendor_payloads/**
+# Except the derived MFIV series (B1 design 2026-12-15, R270): computed from an option-chain mirror
+# that stays out of git, so they stay out too. The manifest says how to rebuild them. After the
+# exception above on purpose: the later rule wins.
+data/vendor_payloads/option_mfiv/
 
 # Editor and OS droppings. Listed because the archive exception above means `git add -A` in this
 # repo is no longer harmless -- data/vendor_payloads is tracked, so a stray .DS_Store alongside it

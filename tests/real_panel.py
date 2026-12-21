@@ -34,12 +34,16 @@ each test module decides for itself whether an absent store is a skip or a failu
 from __future__ import annotations
 
 import functools
+from typing import NoReturn
 
 import pandas as pd
+import pytest
 
 import volab.compare.__main__ as compare_cli
 import volab.walkforward as wf
 from volab.config import Settings, load_settings
+from volab.ingest import DERIVED_SOURCES
+from volab.ingest.__main__ import EXOGENOUS_SOURCE
 from volab.panel import load_curated_panel
 
 
@@ -62,6 +66,21 @@ def _load_for(symbol: str, horizon: int) -> tuple[pd.DataFrame, pd.DataFrame]:
 @functools.cache
 def _persisted(symbol: str) -> pd.DataFrame | None:
     return compare_cli._persisted(_settings(), symbol)
+
+
+def is_derived(series: str) -> bool:
+    """Whether ``series`` is derived locally, so its payload is not in git (``DERIVED_SOURCES``)."""
+    return EXOGENOUS_SOURCE.get(series) in DERIVED_SOURCES
+
+
+def refuse_absent(series: str, where: str) -> NoReturn:
+    """Skip for an absent derived series, which a fresh clone cannot have; fail for any other."""
+    if is_derived(series):
+        pytest.skip(
+            f"{where} holds no {series}: it is derived, not committed; "
+            "run tools/option_mirror.py derive (R272)"
+        )
+    pytest.fail(f"{where} holds no {series}, so it cannot be swept")
 
 
 def settings() -> Settings:

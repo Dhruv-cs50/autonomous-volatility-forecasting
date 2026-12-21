@@ -68,7 +68,13 @@ from volab.compare.dm import overlap_lag
 from volab.compare.multiple import SIZES, effective_observations
 from volab.config import load_settings
 from volab.errors import ModelSkip, ProposalRefused, SchemaError, VolabError
-from volab.features.build import FEATURE_COLUMNS, HAR_COLUMNS, MATCHED_IV_COLUMNS, WINDOWS
+from volab.features.build import (
+    FEATURE_COLUMNS,
+    HAR_COLUMNS,
+    MATCHED_IV_COLUMNS,
+    MFIV_COLUMNS,
+    WINDOWS,
+)
 from volab.features.har import har_components
 from volab.features.realized import (
     bipower_proxy,
@@ -185,7 +191,7 @@ def test_the_reference_contestants_are_real_and_har_levels_leads_them() -> None:
 
 
 def test_the_vocabulary_is_the_feature_columns_minus_the_har_base_and_its_transforms() -> None:
-    excluded = {*_EXACT_HAR_TRANSFORMS, *HAR_COLUMNS, *MATCHED_IV_COLUMNS}
+    excluded = {*_EXACT_HAR_TRANSFORMS, *HAR_COLUMNS, *MATCHED_IV_COLUMNS, *MFIV_COLUMNS}
     assert tuple(c for c in FEATURE_COLUMNS if c not in excluded) == VOCABULARY
     assert set(FEATURE_COLUMNS) >= excluded, "an excluded name that is not a feature"
     assert len(VOCABULARY) == len(set(VOCABULARY))

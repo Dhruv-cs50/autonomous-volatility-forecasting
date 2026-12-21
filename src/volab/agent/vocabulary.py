@@ -98,7 +98,13 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from volab.errors import ProposalRefused
-from volab.features.build import FEATURE_COLUMNS, HAR_COLUMNS, MATCHED_IV_COLUMNS, WINDOWS
+from volab.features.build import (
+    FEATURE_COLUMNS,
+    HAR_COLUMNS,
+    MATCHED_IV_COLUMNS,
+    MFIV_COLUMNS,
+    WINDOWS,
+)
 
 # Exact linear transforms of the HAR base, so a proposal naming one is ALWAYS singular.
 # MEASURED: har_d_proxy IS rv_proxy_d1 (max abs diff 0.0); har_w_proxy*5 == rv_proxy_d5 (3.5e-18);
@@ -106,11 +112,12 @@ from volab.features.build import FEATURE_COLUMNS, HAR_COLUMNS, MATCHED_IV_COLUMN
 _EXACT_HAR_TRANSFORMS: frozenset[str] = frozenset({"rv_proxy_d1", "rv_proxy_d5", "rv_proxy_d22"})
 
 # The matched-IV columns are exploratory and excluded (plan 2026-12-05, option ii): adding them to
-# FEATURE_COLUMNS must not widen what the agent may select (R214).
+# FEATURE_COLUMNS must not widen what the agent may select (R214). B1 MFIV columns likewise (R270).
+_EXPLORATORY: frozenset[str] = frozenset({*MATCHED_IV_COLUMNS, *MFIV_COLUMNS})
 VOCABULARY: tuple[str, ...] = tuple(
     c
     for c in FEATURE_COLUMNS
-    if c not in _EXACT_HAR_TRANSFORMS and c not in HAR_COLUMNS and c not in MATCHED_IV_COLUMNS
+    if c not in _EXACT_HAR_TRANSFORMS and c not in HAR_COLUMNS and c not in _EXPLORATORY
 )
 
 

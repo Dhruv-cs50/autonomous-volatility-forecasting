@@ -20,11 +20,10 @@ absence; a one-sided or non-linear transform would move it. Witness:
 ``max_horizon=22``; a cohort holding this contestant is refused at h=66 by ``Cohort.refusal``
 rather than having the contestant dropped from it.
 
-**``max_horizon=22`` overstates: it answers only h in {1, 5, 22}.** ``Domain`` can express a prefix
-and nothing else, so a configured horizon in 2-4 or 6-21 would pass ``Cohort.refusal`` and then
-raise the ``ValueError`` below inside ``fit``. ``HORIZONS`` is ``(1, 5, 22, 66)`` and nothing
-configures one, so no non-prefix domain is built for a case that cannot occur; whoever adds such
-a horizon meets this paragraph first.
+**``max_horizon=22`` overstates: it answers only h in {1, 5, 22}.** The declaration is a prefix, so
+a configured horizon in 2-4 or 6-21 would pass ``Cohort.refusal`` and then raise the
+``ValueError`` below inside ``fit``. ``HORIZONS`` is ``(1, 5, 22, 66)`` and nothing configures one,
+so the case cannot occur; whoever adds such a horizon should set ``Domain.horizons`` here (R271).
 
 **A null or degenerate column is a refusal, not a fit around it.** Null at the origin, too thin in
 the training window, or singular only because of the column (constant, or collinear with the HAR
@@ -51,6 +50,7 @@ import pandas as pd
 
 import volab.walkforward as wf
 from volab.errors import ModelSkip, SchemaError
+from volab.features.build import B1_HORIZONS
 from volab.models.base import Domain, Forecast, Forecaster, TrainingView
 
 # The horizons with an implied-variance maturity (``IV_SERIES``: VIX1D, VIX9D, VIX) and the column
@@ -209,3 +209,49 @@ class HarRvIvOwn:
 def har_rv_iv_own() -> HarRvIvOwn:
     """The exploratory own-index contestant."""
     return HarRvIvOwn()
+
+
+# B1's own-chain contestant (exploratory, R270): at each kept horizon the subject's own model-free
+# implied variance from its option chain (``mfiv_var_own_h{h}``). B1 dropped h=1, so it has no
+# column there and never falls back to a Cboe index, which would make it ``har_rv_iv`` again.
+MFIV_DOMAIN = Domain(
+    max_horizon=max(B1_HORIZONS),
+    horizons=B1_HORIZONS,
+    per_horizon=tuple((h, f"mfiv_var_own_h{h}") for h in B1_HORIZONS),
+)
+
+
+@dataclass(frozen=True)
+class HarRvMfiv:
+    """The HAR plus the subject's own option-chain MFIV for the same ``h`` sessions.
+
+    Exploratory and outside the R130 registration. The fit, and every refusal, is ``har_rv_iv``'s
+    (``_fit_matched``): a null or too-thin column is the contestant's ``ModelSkip``.
+    """
+
+    @property
+    def name(self) -> str:
+        return "har_rv_mfiv"
+
+    @property
+    def fit_depends_on_horizon(self) -> bool:
+        return True
+
+    @property
+    def domain(self) -> Domain:
+        return MFIV_DOMAIN
+
+    def fit(self, view: TrainingView) -> Forecaster:
+        column = dict(MFIV_DOMAIN.per_horizon).get(view.horizon)
+        # Wiring, not data, for the reason ``HarRvIv.fit`` gives.
+        if column is None or column not in view.row.index or column not in view.training.columns:
+            raise ValueError(
+                f"{self.name} has no column for h={view.horizon} in the view: it declares "
+                f"{dict(MFIV_DOMAIN.per_horizon)}"
+            )
+        return _fit_matched(view, column, self.name)
+
+
+def har_rv_mfiv() -> HarRvMfiv:
+    """The exploratory own-chain MFIV contestant."""
+    return HarRvMfiv()

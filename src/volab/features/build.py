@@ -103,11 +103,27 @@ VVIX_SERIES = "VVIX"
 OWN_IV_SERIES: dict[str, str] = {"SPY": "VIX", "QQQ": "VXN", "IWM": "RVX"}
 IV_H66_SERIES = "VIX3M"
 MATCHED_IV_SERIES: tuple[str, ...] = ("VXN", "RVX", "VIX3M")
+# Each ETF's own model-free implied variance at h sessions, in VIX points (B1, exploratory; R270).
+# Derived from the option mirror by ``tools/option_mirror.py derive``; h=1 is dropped.
+B1_HORIZONS: tuple[int, ...] = (5, 22, 66)
+MFIV_SERIES: dict[tuple[str, int], str] = {
+    (subject, h): f"MFIV_{subject}_{h}" for subject in ("SPY", "QQQ", "IWM") for h in B1_HORIZONS
+}
+# The 3-month T-bill rate MFIV discounts at. Read only by the derivation, never by the feature
+# panel; named here because ``settings.exogenous`` must list it to be fetched.
+RATE_SERIES = "DTB3"
 FRED_SERIES: dict[str, str] = {"baa10y": "BAA10Y", "dgs10": "DGS10", "t10y2y": "T10Y2Y"}
 # Named rather than inferred: the panel holds one symbol's bars beside these, and a typo'd
 # ticker must not be able to pass itself off as an exogenous series or as the subject.
 EXOGENOUS_SERIES: frozenset[str] = frozenset(
-    {*IV_SERIES.values(), VVIX_SERIES, *MATCHED_IV_SERIES, *FRED_SERIES.values()}
+    {
+        *IV_SERIES.values(),
+        VVIX_SERIES,
+        *MATCHED_IV_SERIES,
+        *MFIV_SERIES.values(),
+        *FRED_SERIES.values(),
+        RATE_SERIES,
+    }
 )
 # Sessions in a year, for scaling an annualised implied vol to a horizon variance.
 SESSIONS_PER_YEAR = 252
@@ -136,6 +152,12 @@ HAR_COLUMNS: tuple[str, ...] = tuple(f"{name}_proxy" for name in HAR_WINDOWS)
 # keeps its position. Out of the agent vocabulary, and null in the reveal's holdout rows, whose
 # panel reads ``EXOGENOUS_READS`` alone.
 MATCHED_IV_COLUMNS: tuple[str, ...] = ("iv_own_h22", "iv_var_own_h22", "iv_h66", "iv_var_h66")
+# B1's own-chain MFIV columns (exploratory, R270), appended after A's for the same reason: the
+# subject's own ``MFIV_<subject>_<h>`` in VIX points, and its variance over ``h`` sessions. Out of
+# the agent vocabulary, and null in the reveal's rows, which never read them.
+MFIV_COLUMNS: tuple[str, ...] = tuple(
+    name for h in B1_HORIZONS for name in (f"mfiv_own_h{h}", f"mfiv_var_own_h{h}")
+)
 
 # Exactly the spec's table, in order.
 FEATURE_COLUMNS: tuple[str, ...] = (
@@ -147,6 +169,7 @@ FEATURE_COLUMNS: tuple[str, ...] = (
     *FRED_SERIES,
     DISTRIBUTION_COLUMN,
     *MATCHED_IV_COLUMNS,
+    *MFIV_COLUMNS,
 )
 COLUMNS: tuple[str, ...] = (*MANDATORY_COLUMNS, *FEATURE_COLUMNS)
 
@@ -431,6 +454,11 @@ def build_features(
     h66 = _exogenous_column(panel, IV_H66_SERIES, CLOSE_COLUMN, sessions)
     data["iv_h66"] = h66
     data["iv_var_h66"] = (h66 / 100) ** 2 * (66 / SESSIONS_PER_YEAR)
+    # A subject outside the three ETFs reads a series no panel carries, so its columns are null.
+    for h in B1_HORIZONS:
+        mfiv = _exogenous_column(panel, MFIV_SERIES.get((symbol, h), ""), CLOSE_COLUMN, sessions)
+        data[f"mfiv_own_h{h}"] = mfiv
+        data[f"mfiv_var_own_h{h}"] = (mfiv / 100) ** 2 * (h / SESSIONS_PER_YEAR)
 
     # Nullable rather than object-with-NaN, so a gap session's unknown flag keeps the column's
     # dtype deterministic instead of turning it into a column of Python objects.

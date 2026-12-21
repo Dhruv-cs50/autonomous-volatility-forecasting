@@ -52,6 +52,7 @@ from volab.features.build import (
     FRED_SERIES,
     IV_SERIES,
     MATCHED_IV_SERIES,
+    MFIV_SERIES,
     VALUE_COLUMN,
     VVIX_SERIES,
 )
@@ -74,6 +75,10 @@ EXOGENOUS_READS: tuple[tuple[str, tuple[str, ...], str], ...] = (
 # ``EXOGENOUS_READS`` alone: the matched-IV columns are exploratory and come out null there.
 MATCHED_IV_READS: tuple[tuple[str, tuple[str, ...], str], ...] = (
     (VIX_DATASET, MATCHED_IV_SERIES, CLOSE_COLUMN),
+)
+# B1's derived MFIV series (R270): read for the feature table only, like ``MATCHED_IV_READS``.
+MFIV_READS: tuple[tuple[str, tuple[str, ...], str], ...] = (
+    (VIX_DATASET, tuple(MFIV_SERIES.values()), CLOSE_COLUMN),
 )
 
 Report = Callable[[str], None] | None
@@ -206,7 +211,7 @@ def load_curated_panel(
     """
     exogenous = [
         frame
-        for dataset, series, column in (*EXOGENOUS_READS, *MATCHED_IV_READS)
+        for dataset, series, column in (*EXOGENOUS_READS, *MATCHED_IV_READS, *MFIV_READS)
         if (frame := load_exogenous(settings, dataset, series, column, end=end, report=report))
         is not None
     ]

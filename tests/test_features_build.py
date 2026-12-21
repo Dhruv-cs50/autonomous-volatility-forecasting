@@ -90,6 +90,12 @@ SPEC_COLUMNS = [
     "iv_var_own_h22",
     "iv_h66",
     "iv_var_h66",
+    "mfiv_own_h5",
+    "mfiv_var_own_h5",
+    "mfiv_own_h22",
+    "mfiv_var_own_h22",
+    "mfiv_own_h66",
+    "mfiv_var_own_h66",
 ]
 
 

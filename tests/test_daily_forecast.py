@@ -1266,6 +1266,21 @@ def test_a_champion_is_not_asked_a_horizon_it_does_not_answer(
     assert "refused SPY h5: 'har_levels' answers h<=1" in out
 
 
+def test_a_champion_that_names_its_horizons_is_refused_in_those_words(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class _NoH1(_ShortBreathed):
+        domain = Domain(max_horizon=66, horizons=(5, 22, 66))
+
+    _fit_ledger(tmp_path)
+    _fake_store(monkeypatch)
+    monkeypatch.setattr(forecast, "champion_model", lambda champion: _NoH1())
+
+    assert forecast.main(_argv(tmp_path, _FITTED)) == 1
+
+    assert "refused SPY h1: 'har_levels' answers h in {5, 22, 66}" in capsys.readouterr().out
+
+
 def test_a_non_finite_forecast_is_refused_rather_than_written(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

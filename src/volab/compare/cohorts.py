@@ -82,7 +82,7 @@ from volab.compare import NO_MEASUREMENT
 from volab.features.targets import HORIZONS
 from volab.models.base import Cohort, Model
 from volab.models.garch import GARCH_MODELS
-from volab.models.iv import har_rv_iv, har_rv_iv_own
+from volab.models.iv import har_rv_iv, har_rv_iv_own, har_rv_mfiv
 from volab.models.recalibrated import har_levels_mz
 from volab.walkforward import BASELINE_COHORT
 
@@ -125,6 +125,17 @@ MATCHED_IV = Cohort(
 )
 MATCHED_IV_H66 = Cohort("matched-iv-h66", (*multistep_members(SHOOTOUT.models), har_rv_iv_own()))
 
+# B1's own-chain MFIV cohorts (R270). **Exploratory**, like the matched-IV pair, and outside the
+# R130 registration. ``har_rv_mfiv`` sits beside both IV contestants at h in {5, 22}; ``har_rv_iv``
+# refuses h=66, so h=66 gets its own cohort without it, as ``MATCHED_IV_H66`` does.
+B1_MFIV = Cohort(
+    "b1-mfiv",
+    (*multistep_members(SHOOTOUT.models), har_rv_iv(), har_rv_iv_own(), har_rv_mfiv()),
+)
+B1_MFIV_H66 = Cohort(
+    "b1-mfiv-h66", (*multistep_members(SHOOTOUT.models), har_rv_iv_own(), har_rv_mfiv())
+)
+
 # Resolved by name from the command line. The baseline is deliberately absent: its run is the
 # walk-forward CLI's, and a second path to producing lines under that name is a second way for the
 # recorded run to be confused with something else.
@@ -134,6 +145,8 @@ COHORTS: dict[str, Cohort] = {
     PHASE3_IV.name: PHASE3_IV,
     MATCHED_IV.name: MATCHED_IV,
     MATCHED_IV_H66.name: MATCHED_IV_H66,
+    B1_MFIV.name: B1_MFIV,
+    B1_MFIV_H66.name: B1_MFIV_H66,
 }
 
 

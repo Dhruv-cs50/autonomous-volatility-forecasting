@@ -37,7 +37,7 @@ import pandas as pd
 
 from volab.config import Settings, load_settings
 from volab.errors import ParseRefused, RawOverwrite
-from volab.ingest import bars, fred, vix
+from volab.ingest import bars, fred, option_mfiv, vix
 from volab.ingest._http import Transport, default_transport
 from volab.paths import Tier, validate_segment
 from volab.sessions import get_calendar
@@ -45,6 +45,7 @@ from volab.store import write_raw
 
 __all__ = [
     "ARCHIVE_MONTHLY",
+    "DERIVED_SOURCES",
     "INGEST_FLOOR",
     "PAYLOAD_DIRECTORY",
     "SOURCES",
@@ -69,7 +70,10 @@ ARCHIVE_MONTHLY: frozenset[str] = frozenset({"cboe_vix", "fred"})
 PAYLOAD_DIRECTORY = "vendor_payloads"
 _STAMP = "%Y%m%dT%H%M%SZ"
 
-SOURCES: tuple[str, ...] = ("nasdaq_bars", "nasdaq_dividends", "cboe_vix", "fred")
+# ``option_mfiv`` is derived, not fetched: ``tools/option_mirror.py derive`` archives it, under a
+# gitignored folder (R270), and ``fetch_source`` refuses it.
+SOURCES: tuple[str, ...] = ("nasdaq_bars", "nasdaq_dividends", "cboe_vix", "fred", "option_mfiv")
+DERIVED_SOURCES: frozenset[str] = frozenset({"option_mfiv"})
 
 
 def _payload_root(settings: Settings, source: str, symbol: str) -> Path:
@@ -220,6 +224,10 @@ def _url_for(source: str, symbol: str, *, end: dt.date) -> str:
         return vix.vix_url(symbol)
     if source == "fred":
         return fred.fred_url(symbol)
+    if source in DERIVED_SOURCES:
+        raise ValueError(
+            f"{source} is derived by tools/option_mirror.py derive and has no URL to fetch"
+        )
     raise ValueError(f"unknown source {source!r}; known sources are {list(SOURCES)}")
 
 
@@ -247,6 +255,10 @@ def _parse(
             fetched_at=fetched_at,
             source_url=source_url,
             calendar=get_calendar(settings),
+        )
+    if source == "option_mfiv":
+        return option_mfiv.parse_mfiv(
+            body, symbol=symbol, fetched_at=fetched_at, source_url=source_url
         )
     raise ValueError(f"unknown source {source!r}; known sources are {list(SOURCES)}")
 
