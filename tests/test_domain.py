@@ -82,6 +82,32 @@ def test_a_bounded_domain_answers_a_prefix_of_the_horizons() -> None:
     assert [domain.answers(horizon) for horizon in HORIZONS] == [True, True, False, False]
 
 
+def test_a_domain_with_named_horizons_answers_those_and_no_others() -> None:
+    domain = Domain(horizons=(5, 22, 66))
+    assert [domain.answers(horizon) for horizon in HORIZONS] == [False, True, True, True]
+    assert not domain.answers(6)
+    both = Domain(max_horizon=22, horizons=(5, 22, 66))
+    assert [both.answers(horizon) for horizon in HORIZONS] == [False, True, True, False]
+    assert both.bound == "h in {5, 22}", "the message names only what is answered"
+
+
+def test_a_domain_that_names_no_horizons_is_the_domain_it_was() -> None:
+    """``None`` is the default and changes nothing, the ``repr`` included: the reveal's champion
+    block records ``repr(model.domain)``, so a new field must not reword the existing ones."""
+    assert UNRESTRICTED.horizons is None
+    plain = Domain(max_horizon=5, requires=("vvix",))
+    assert plain == Domain(max_horizon=5, requires=("vvix",), horizons=None)
+    assert hash(plain) == hash(Domain(max_horizon=5, requires=("vvix",), horizons=None))
+    assert plain != Domain(max_horizon=5, requires=("vvix",), horizons=(1, 5))
+    assert plain.bound == "h<=5"
+    assert repr(plain) == (
+        "Domain(max_horizon=5, requires=('vvix',), per_horizon=(), sampling=None)"
+    )
+    assert repr(Domain(horizons=(5,))) == (
+        "Domain(max_horizon=None, requires=(), per_horizon=(), sampling=None, horizons=(5,))"
+    )
+
+
 def test_a_domain_is_frozen() -> None:
     with pytest.raises(dataclasses.FrozenInstanceError):
         UNRESTRICTED.max_horizon = 1  # type: ignore[misc]
@@ -109,6 +135,14 @@ def test_a_cohort_is_refused_at_a_horizon_some_member_cannot_answer_naming_the_m
     for fact in ("the-cohort", "'m1'", "22", "h<=1"):
         assert fact in reason, fact
     assert "'m0'" not in reason
+
+
+def test_the_refusal_names_the_set_when_the_member_declares_one() -> None:
+    cohort = _cohort(UNRESTRICTED, Domain(max_horizon=66, horizons=(5, 22, 66)))
+    assert cohort.horizons(HORIZONS) == (5, 22, 66)
+    reason = cohort.refusal(1)
+    assert reason is not None and "'m1' answers h in {5, 22, 66}" in reason
+    assert "h<=" not in reason, "h=1 is inside the bound, so the bound would mislead"
 
 
 def test_the_refusal_names_every_member_that_cannot_answer() -> None:
@@ -157,6 +191,11 @@ def test_a_column_declared_for_a_horizon_the_contestant_refuses_is_rejected() ->
 def test_the_rejection_names_the_column_and_the_bound() -> None:
     with pytest.raises(ValueError, match=r"'iv_var_h22'.*h<=5"):
         Domain(max_horizon=5, per_horizon=((22, "iv_var_h22"),))
+
+
+def test_the_rejection_names_the_set_when_one_is_declared() -> None:
+    with pytest.raises(ValueError, match=r"'iv_var_h1'.*h in \{5, 22\}"):
+        Domain(horizons=(5, 22), per_horizon=((1, "iv_var_h1"),))
 
 
 def test_a_domain_with_per_horizon_columns_is_still_hashable_and_compares_by_value() -> None:

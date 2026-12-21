@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import datetime as dt
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from typing import Protocol, runtime_checkable
 
 import pandas as pd
@@ -114,10 +114,12 @@ class Sampling:
 class Domain:
     """What a contestant declares it is able to answer. Read by the harness, never inferred.
 
-    ``max_horizon`` ``None`` means unbounded. It expresses a **prefix** of the configured horizons
-    only; ``answers`` is its single reader, so a non-prefix domain changes one method. ``requires``
-    names **feature columns**, the names ``volab.features.build`` writes, because a contestant
-    sees columns and never the panel.
+    ``max_horizon`` ``None`` means unbounded, and expresses a **prefix** of the configured horizons
+    only. ``horizons`` names the horizons answered when they are not a prefix (B1's MFIV contestant
+    has no h=1 column, R271); ``None`` adds no restriction, and a horizon must satisfy both.
+    ``answers`` is their single reader and ``bound`` their single wording. ``requires`` names
+    **feature columns**, the names ``volab.features.build`` writes, because a contestant sees
+    columns and never the panel.
 
     ``requires`` is read at **every** horizon; ``per_horizon`` pairs a horizon with a column read
     only there, for a contestant whose input differs by horizon (the implied-variance model reads
@@ -142,6 +144,16 @@ class Domain:
     requires: tuple[str, ...] = ()
     per_horizon: tuple[tuple[int, str], ...] = ()
     sampling: Sampling | None = None
+    horizons: tuple[int, ...] | None = None
+
+    def __repr__(self) -> str:
+        # The reveal's champion block records this text, so ``horizons`` shows only when declared.
+        shown = [
+            f"{f.name}={getattr(self, f.name)!r}"
+            for f in fields(self)
+            if f.name != "horizons" or self.horizons is not None
+        ]
+        return f"Domain({', '.join(shown)})"
 
     def __post_init__(self) -> None:
         # A column declared for a horizon the contestant refuses could never be read, so it is a
@@ -150,11 +162,20 @@ class Domain:
             if not self.answers(horizon):
                 raise ValueError(
                     f"{column!r} is declared for h={horizon}, which this domain does not answer "
-                    f"(it answers h<={self.max_horizon})"
+                    f"(it answers {self.bound})"
                 )
 
     def answers(self, horizon: int) -> bool:
-        return self.max_horizon is None or horizon <= self.max_horizon
+        return (self.max_horizon is None or horizon <= self.max_horizon) and (
+            self.horizons is None or horizon in self.horizons
+        )
+
+    @property
+    def bound(self) -> str:
+        """The horizons answered, as every refusal words them."""
+        if self.horizons is None:
+            return f"h<={self.max_horizon}"
+        return f"h in {{{', '.join(str(h) for h in self.horizons if self.answers(h))}}}"
 
     def requires_at(self, horizon: int) -> tuple[str, ...]:
         """The feature columns read at ``horizon``: ``requires``, then this horizon's own."""
@@ -228,9 +249,7 @@ class Cohort:
         unable = [model for model in self.models if not model.domain.answers(horizon)]
         if not unable:
             return None
-        bounds = ", ".join(
-            f"{model.name!r} answers h<={model.domain.max_horizon}" for model in unable
-        )
+        bounds = ", ".join(f"{model.name!r} answers {model.domain.bound}" for model in unable)
         return (
             f"cohort {self.name!r} cannot be evaluated at h={horizon}: {bounds}. "
             "Its contestant set is part of the number, so a member is never dropped silently"

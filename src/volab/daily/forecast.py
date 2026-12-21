@@ -379,7 +379,7 @@ def fit_champion(
     """
     if not model.domain.answers(horizon):
         raise ForecastRefused(
-            f"{model.name!r} answers h<={model.domain.max_horizon} and was asked h{horizon}"
+            f"{model.name!r} answers {model.domain.bound} and was asked h{horizon}"
         )
     bars = panel[panel["symbol"] == symbol]
     if bars.empty:

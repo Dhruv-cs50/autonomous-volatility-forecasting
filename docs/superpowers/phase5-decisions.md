@@ -1972,3 +1972,27 @@ one session ahead. h = 5, 22 and 66 are bracketed on every day.
 Every MFIV series is null for its last 11–13 sessions.
 
 No evaluation, walk-forward run or agent sprint was run.
+
+## R271 — `Domain.horizons`: a contestant can name the horizons it answers when they are not a prefix
+
+**The master session's ruling, 2026-12-20: option (a).** B1 dropped h=1 (R270), so `har_rv_mfiv` has
+columns at h = 5, 22 and 66 only. `Domain` could express only "every horizon up to a maximum", so
+both b1 cohorts were offered at h=1, where the contestant's `fit` raises a wiring `ValueError`.
+
+**The change.** `Domain` gains `horizons: tuple[int, ...] | None = None`, set on `MFIV_DOMAIN` only.
+- `answers` requires membership as well as the `max_horizon` bound, so every caller follows.
+- `Domain.bound` is the one wording of what is answered: `h<=22` as before, or `h in {5, 22, 66}`
+  when the set is declared. `Domain.__post_init__`, `Cohort.refusal` and `daily/forecast.py` use it.
+- `b1-mfiv` answers h = 5 and 22. It is refused at h=66 because of `har_rv_iv`, as `matched-iv` is.
+  `b1-mfiv-h66` answers h = 5, 22 and 66.
+
+**`None` changes nothing.** The reveal's champion block records `repr(model.domain)`, so a plain new
+field would have reworded every existing contestant's entry. `Domain.__repr__` therefore shows
+`horizons` only when it is declared, and a test pins the existing text.
+
+**Rejected:** a `ModelSkip` at h=1. The cohorts would still have been listed as answering h=1.
+
+**Left alone.** `har_rv_iv`'s domain says `max_horizon=22` and answers only h in {1, 5, 22}. No
+configured horizon falls in the gap, so it is a follow-up and not part of this change.
+
+No evaluation, walk-forward run or agent sprint was run.

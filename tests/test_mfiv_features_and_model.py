@@ -40,7 +40,7 @@ from volab.features.build import (
     SESSIONS_PER_YEAR,
     build_features,
 )
-from volab.features.targets import build_targets
+from volab.features.targets import HORIZONS, build_targets
 from volab.models.base import Model, TrainingView
 from volab.models.iv import MFIV_DOMAIN, har_rv_mfiv
 from volab.sessions import get_calendar
@@ -237,8 +237,12 @@ def test_the_b1_cohorts_are_exploratory_and_leave_the_others_alone() -> None:
     )
     assert B1_MFIV_H66.contestants == (*MULTISTEP.contestants, "har_rv_iv_own", "har_rv_mfiv")
     assert B1_MFIV.contestants[0] == B1_MFIV_H66.contestants[0] == "har_levels"  # R87
-    assert B1_MFIV.refusal(22) is None and B1_MFIV.refusal(66) is not None
-    assert B1_MFIV_H66.refusal(66) is None
+    # h=66 leaves ``b1-mfiv`` because of ``har_rv_iv``, not the MFIV contestant.
+    assert B1_MFIV.horizons(HORIZONS) == (5, 22)
+    assert B1_MFIV_H66.horizons(HORIZONS) == (5, 22, 66)
+    for cohort in (B1_MFIV, B1_MFIV_H66):
+        reason = cohort.refusal(1)
+        assert reason is not None and "'har_rv_mfiv' answers h in {5, 22, 66}" in reason
     for name, cohort in (
         (SHOOTOUT.name, SHOOTOUT),
         (MULTISTEP.name, MULTISTEP),

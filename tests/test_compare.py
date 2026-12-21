@@ -1693,8 +1693,8 @@ def test_answering_names_the_registered_cohorts_that_can_answer_a_horizon() -> N
     matched = (MATCHED_IV.name, MATCHED_IV_H66.name)
     b1 = (B1_MFIV.name, B1_MFIV_H66.name)
     assert answering(22) == (MULTISTEP.name, PHASE3_IV.name, *matched, *b1)
-    # B1 has no h=1 column (R270); a prefix Domain still claims h=1, pending the master's ruling.
-    assert answering(1) == (SHOOTOUT.name, MULTISTEP.name, PHASE3_IV.name, *matched, *b1)
+    # B1 has no h=1 column (R270), so neither of its cohorts is offered there (R271).
+    assert answering(1) == (SHOOTOUT.name, MULTISTEP.name, PHASE3_IV.name, *matched)
     assert answering(66) == (MULTISTEP.name, MATCHED_IV_H66.name, B1_MFIV_H66.name)
     wide = Cohort("wide", BASELINE_COHORT.models)
     assert answering(22, {"narrow": TOY_LIMITED, "wide": wide}) == ("wide",)

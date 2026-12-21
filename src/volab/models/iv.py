@@ -20,11 +20,10 @@ absence; a one-sided or non-linear transform would move it. Witness:
 ``max_horizon=22``; a cohort holding this contestant is refused at h=66 by ``Cohort.refusal``
 rather than having the contestant dropped from it.
 
-**``max_horizon=22`` overstates: it answers only h in {1, 5, 22}.** ``Domain`` can express a prefix
-and nothing else, so a configured horizon in 2-4 or 6-21 would pass ``Cohort.refusal`` and then
-raise the ``ValueError`` below inside ``fit``. ``HORIZONS`` is ``(1, 5, 22, 66)`` and nothing
-configures one, so no non-prefix domain is built for a case that cannot occur; whoever adds such
-a horizon meets this paragraph first.
+**``max_horizon=22`` overstates: it answers only h in {1, 5, 22}.** The declaration is a prefix, so
+a configured horizon in 2-4 or 6-21 would pass ``Cohort.refusal`` and then raise the
+``ValueError`` below inside ``fit``. ``HORIZONS`` is ``(1, 5, 22, 66)`` and nothing configures one,
+so the case cannot occur; whoever adds such a horizon should set ``Domain.horizons`` here (R271).
 
 **A null or degenerate column is a refusal, not a fit around it.** Null at the origin, too thin in
 the training window, or singular only because of the column (constant, or collinear with the HAR
@@ -217,6 +216,7 @@ def har_rv_iv_own() -> HarRvIvOwn:
 # column there and never falls back to a Cboe index, which would make it ``har_rv_iv`` again.
 MFIV_DOMAIN = Domain(
     max_horizon=max(B1_HORIZONS),
+    horizons=B1_HORIZONS,
     per_horizon=tuple((h, f"mfiv_var_own_h{h}") for h in B1_HORIZONS),
 )
 
