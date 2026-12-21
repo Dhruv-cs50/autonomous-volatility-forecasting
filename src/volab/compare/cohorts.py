@@ -125,16 +125,11 @@ MATCHED_IV = Cohort(
 )
 MATCHED_IV_H66 = Cohort("matched-iv-h66", (*multistep_members(SHOOTOUT.models), har_rv_iv_own()))
 
-# B1's own-chain MFIV cohorts (R270). **Exploratory**, like the matched-IV pair, and outside the
-# R130 registration. ``har_rv_mfiv`` sits beside both IV contestants at h in {5, 22}; ``har_rv_iv``
-# refuses h=66, so h=66 gets its own cohort without it, as ``MATCHED_IV_H66`` does.
-B1_MFIV = Cohort(
-    "b1-mfiv",
-    (*multistep_members(SHOOTOUT.models), har_rv_iv(), har_rv_iv_own(), har_rv_mfiv()),
-)
-B1_MFIV_H66 = Cohort(
-    "b1-mfiv-h66", (*multistep_members(SHOOTOUT.models), har_rv_iv_own(), har_rv_mfiv())
-)
+# B1's own-chain MFIV cohort (R273). **Exploratory**, like the matched-IV pair, and outside the R130
+# registration. ``har_rv_mfiv`` sits beside the own-index contestant at h in {5, 22, 66}.
+# ``har_rv_iv`` stays out: it equals ``har_rv_iv_own`` at h=5, and at h=22 for SPY, and the
+# confidence set refuses identical contestants (R251).
+B1_MFIV = Cohort("b1-mfiv", (*multistep_members(SHOOTOUT.models), har_rv_iv_own(), har_rv_mfiv()))
 
 # Resolved by name from the command line. The baseline is deliberately absent: its run is the
 # walk-forward CLI's, and a second path to producing lines under that name is a second way for the
@@ -146,7 +141,6 @@ COHORTS: dict[str, Cohort] = {
     MATCHED_IV.name: MATCHED_IV,
     MATCHED_IV_H66.name: MATCHED_IV_H66,
     B1_MFIV.name: B1_MFIV,
-    B1_MFIV_H66.name: B1_MFIV_H66,
 }
 
 

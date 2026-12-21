@@ -2164,3 +2164,29 @@ the features. That is the over-coverage it is designed for.
 - The mirror is third-party data whose original went offline in 2026. It is checked by hash, not
   against a second source.
 - Weekend scaling was a concern at h=1 only, which is dropped (R270).
+
+## R273 — one b1 cohort instead of two: `har_rv_iv` leaves, because it duplicates `har_rv_iv_own`
+
+**Dhruv's decision, 2026-12-20, relayed by the master session: "Fix the groups".** It covers the cohort
+definitions only. No counted run is approved.
+
+**The problem.** `b1-mfiv` held both `har_rv_iv` and `har_rv_iv_own`. At h=5 both read VIX9D for every
+symbol, and at h=22 both read VIX for SPY. The confidence set refuses identical contestants (R251), so
+those cells would have spent trials and returned no set.
+
+**The change.** `b1-mfiv` is now the multistep members, `har_rv_iv_own` and `har_rv_mfiv`: eight
+contestants, answering h = 5, 22 and 66. That was `b1-mfiv-h66`, which is removed. The own index stays
+because it is the closer benchmark for an own-chain measure, and R251 already records VIX against it.
+
+**What this replaces.** The cohort lines of R271 (`b1-mfiv` at h = 5 and 22, `b1-mfiv-h66` at h = 5, 22
+and 66), and R272's mention of two b1 cohorts. The rest of R270-R272 stands.
+
+**Nothing recorded is renamed.** Neither b1 name, nor `har_rv_mfiv`, is on any trial or comparison
+ledger, on any local or remote ref or in any worktree. `matched-iv` and `matched-iv-h66` have recorded
+lines and are unchanged.
+
+**The guard.** A test compares the *values* each implied-variance contestant reads, per symbol and
+horizon, because for SPY `iv_var_own_h22` is `iv_var_h22` under another name. The same check run on
+`matched-iv` finds the pairs R251 met.
+
+No evaluation, walk-forward run or agent sprint was run.
