@@ -113,3 +113,10 @@ Assumptions made: none open.
 Blockers or decisions needed from master: review and merge. Separately, Dhruv decides whether to run the b1 cohorts (counted trials).
 Follow-ups, not done: har_rv_iv could declare `horizons`; the daily ingest's other three FRED series use the same request that got the 403 for DTB3, unchecked.
 Next: idle.
+
+---
+REPORT WS-C | DONE | cohort fix (branch agent/b1-cohort-fix; PR not opened, #46 is still open)
+Done: b1-mfiv is one cohort of eight contestants at h = 5, 22 and 66; b1-mfiv-h66 is removed (428987a, R273).
+Evidence: neither b1 name nor har_rv_mfiv is on any ledger, on 72 refs and in every worktree. The new test failed first on the har_rv_iv / har_rv_iv_own pair for all three symbols, and finds the R251 pairs in matched-iv. 425 targeted tests passed; ruff and mypy clean. Whole suite not run.
+Possible run: 96 trials, 12 comparisons, not approved and not run. Command, history check and expectation are in the notes folder, ws-c-b1-mfiv-pre-run-expectation.md.
+Next: open the PR when the master says #46 has merged.
