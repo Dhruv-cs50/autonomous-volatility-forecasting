@@ -1996,3 +1996,70 @@ field would have reworded every existing contestant's entry. `Domain.__repr__` t
 configured horizon falls in the gap, so it is a follow-up and not part of this change.
 
 No evaluation, walk-forward run or agent sprint was run.
+
+## R272 — B1's MFIV series on real data: nine derived series, six feature columns, nothing scored
+
+**Status: exploratory.** The columns, `har_rv_mfiv` and the two b1 cohorts are outside the R130
+registration. No evaluation, walk-forward run or agent sprint was run, and no counted trial was
+added. Whether to run the b1 cohorts is Dhruv's decision.
+
+**The method.** The VIX white paper's, on each ETF's own chain.
+- Two expiries bracketing 16:00 New York `h` sessions ahead, interpolated in total variance.
+- Out-of-the-money mid quotes, stopping after two zero bids in a row.
+- A leg needs `MIN_STRIKES = 10` strikes (R270). The value is stored in VIX points.
+
+**Null, never a substitute.** A day with no chain, no bracketing pair or a thin leg is null. It is
+never filled forward and never taken from a later expiry. Of 2,389 sessions, 2016-07-01 to 2025-12-31:
+
+| | after the chain ends | no chain that day | thin or unusable leg, h=5 / 22 / 66 | values, h=5 / 22 / 66 |
+|---|---|---|---|---|
+| SPY | 12 | 3 | 0 / 48 / 0 | 2374 / 2326 / 2374 |
+| QQQ | 11 | 4 | 12 / 1 / 1 | 2362 / 2373 / 2373 |
+| IWM | 11 | 7 | 5 / 1 / 0 | 2366 / 2370 / 2371 |
+
+Of SPY's 48, 46 are in 2017, the days R270 explains. The null tail is 11 or 12 sessions; R270's
+"11–13" was an estimate.
+
+**The rate: FRED `DTB3`, downloaded by hand.**
+- `volab.ingest fetch` got HTTP 403 on all three attempts on 2026-12-20. Dhruv then saved the file in
+  a browser from `https://fred.stlouisfed.org/graph/fredgraph.csv?id=DTB3`.
+- The file: 302,073 bytes, saved 2026-12-21 03:36:42 UTC, SHA-256
+  `58bc75b8d6ec50ec2365e71993f82254d7275f1c35f9eb160dede1973976dcdd`. It was archived unchanged
+  through `archive_payload`, with that time as `fetched_at`.
+- **The payload's sidecar has no field for how a file was obtained,** so it reads like an automated
+  fetch. This entry is the record that it was not. The format was not changed.
+- The value is a percentage, divided by 100. FRED's row becomes knowable the next session. Day `d`
+  uses the last published rate with `as_of <= d`, so a blank day uses the one before it and never a
+  later one. Rates may be negative. A test pins all of this through the store.
+- `DTB3` is a three-month discount rate, used as a continuously compounded rate for every horizon.
+  That is an approximation. By arithmetic, ignoring a 5% rate altogether would move variance by about
+  0.4% at h=22 and 1.3% at h=66, so the error from the quoting convention is far smaller.
+
+**Checks.**
+- **Byte identity.** Against a store built from the code before B1, every curated file that existed is
+  byte-identical, and so is every target file. All 42 existing `har_daily` columns are exactly equal
+  over 6,936 rows. A control with one value moved by one unit in the last place failed the comparison.
+- **Leakage.** The curate, load, model-input, target and feature truncation tests pass with the new
+  series covered, compared exactly (190 tests with the seal and holdout-scan tests).
+- **The reveal.** `expected_looks` is still 38. `volab.reveal check` exits 9, because the completed
+  reveal is already committed; that is its answer for any tree since then.
+- **Out of git.** No file under `data/vendor_payloads/option_mfiv/` is tracked. `derive` rebuilds them
+  from the mirror at `37f6c45`, whose hashes are in `docs/option-mirror-manifest.json`.
+- **Agreement with Cboe's own indices,** as a check on the calculation and not a result:
+
+| series | index | correlation of levels | of daily changes | median gap, points |
+|---|---|---|---|---|
+| SPY h=22 | VIX | 0.994 | 0.911 | -0.23 |
+| QQQ h=22 | VXN | 0.991 | 0.903 | 0.23 |
+| IWM h=22 | RVX | 0.996 | 0.939 | 0.23 |
+| SPY h=66 | VIX3M | 0.996 | 0.974 | 0.00 |
+| SPY h=5 | VIX9D | 0.993 | 0.932 | -0.60 |
+
+**Known limits.**
+- The ETF options are American. Early exercise is not modelled, which biases the estimate; the Cboe
+  indices use European options.
+- The close is taken as 16:00 on every day, so time to expiry is about three hours off on the 21
+  early closes in the window.
+- The mirror is third-party data whose original went offline in 2026. It is checked by hash, not
+  against a second source.
+- Weekend scaling was a concern at h=1 only, which is dropped (R270).
