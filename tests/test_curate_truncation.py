@@ -84,6 +84,15 @@ _SETTINGS = real_panel.settings()
 SERIES = [item[0] for item in _plan(_SETTINGS)]
 
 
+def _sweepable(settings: Settings) -> list[tuple[str, Curator, str, str]]:
+    """``_plan`` less the derived series this store lacks, so a sweep over many keeps the rest."""
+    return [
+        item
+        for item in _plan(settings)
+        if not (real_panel.is_derived(item[0]) and _raw(item[2], item[0]) is None)
+    ]
+
+
 @functools.cache
 def _raw(dataset: str, symbol: str) -> pd.DataFrame | None:
     """Raw for one series to ``dev_end``, read once; ``None`` where the vendor serves none.
@@ -168,7 +177,7 @@ def _cutoffs(
 ) -> dict[str, list[dt.date]]:
     frame = _raw(dataset, series)
     if frame is None:
-        pytest.skip(f"raw holds no {dataset}/{series} to sweep")
+        real_panel.refuse_absent(series, f"raw {dataset}")
     values = _raw_values(frame, column)
     chosen = choose(
         values,
@@ -233,12 +242,22 @@ def test_curation_at_t_equals_curation_at_dev_end_up_to_t(
             )
 
 
+def test_only_an_absent_derived_series_leaves_the_sweeps(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = real_panel.settings()
+    monkeypatch.setitem(globals(), "_raw", lambda *_: None)
+    left = [series for series, *_ in _sweepable(settings)]
+    assert left == [series for series in SERIES if not series.startswith("MFIV_")]
+    assert len(SERIES) - len(left) == 9
+    with pytest.raises(pytest.fail.Exception, match="VIX"):
+        _cutoffs("VIX", "cboe_vix", "close", settings)
+
+
 def test_some_series_has_a_missing_observation_to_sweep_around(served: list[pd.DataFrame]) -> None:
     """The gap rule is allowed to find nothing for one series, but not for all of them."""
     settings = real_panel.settings()
     found = {
         series: len(_cutoffs(series, dataset, column, settings)["around_gaps"])
-        for series, _, dataset, column in _plan(settings)
+        for series, _, dataset, column in _sweepable(settings)
     }
     assert any(found.values()), f"no series carries a missing observation: {found}"
 
@@ -260,7 +279,7 @@ def test_the_served_raw_is_what_the_store_would_have_handed_over(
     dev_end = settings.splits.dev_end
     fake = _Served()
     all_picked: set[dt.date] = set()
-    for series, _, dataset, column in _plan(settings):
+    for series, _, dataset, column in _sweepable(settings):
         cutoffs = _cutoffs(series, dataset, column, settings)
         raw = _raw(dataset, series)
         assert raw is not None

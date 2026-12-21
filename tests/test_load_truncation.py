@@ -157,7 +157,7 @@ def _cutoffs(
     """Awkward and strided cutoffs for one series, from the curated data and the calendar."""
     frame = _stored(dataset, symbol, (*KEYS, column))
     if frame is None:
-        pytest.fail(f"curated holds no {dataset}/{symbol}, so it cannot be swept")
+        real_panel.refuse_absent(symbol, f"curated {dataset}")
     values = pd.Series(frame[column].to_numpy(dtype=float), index=list(as_of_dates(frame)))
     values = values[~values.index.duplicated(keep="last")]
     return choose(
@@ -168,6 +168,16 @@ def _cutoffs(
         stride=STRIDE,
         exhaustive=bool(os.environ.get(EXHAUSTIVE_ENV)),
     )
+
+
+def _sweepable() -> list[tuple[str, str, str]]:
+    """``EXOGENOUS`` less the derived series this store lacks; an absent committed one stays, so
+    whatever sweeps it still fails."""
+    return [
+        (dataset, name, column)
+        for dataset, name, column in EXOGENOUS
+        if not (real_panel.is_derived(name) and _stored(dataset, name, (*KEYS, column)) is None)
+    ]
 
 
 def _restricted(frame: pd.DataFrame, day: dt.date) -> pd.DataFrame:
@@ -186,6 +196,21 @@ def _check_kinds(label: str, by_kind: dict[str, list[dt.date]], asked: set[dt.da
             assert not missing, f"{label}: {kind} cutoffs went unswept, first {missing[0]}"
         else:
             assert kind == "around_gaps", f"{label}: no {kind} cutoff exists, so it is vacuous"
+
+
+def test_only_an_absent_derived_series_is_excused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A fresh clone lacks the derived series and nothing else; a committed one still fails."""
+    settings = real_panel.settings()
+    monkeypatch.setitem(globals(), "_stored", lambda *_: None)
+    left = [name for _, name, _ in _sweepable()]
+    derived = [name for name in EXOGENOUS_IDS if name.startswith("MFIV_")]
+    assert len(derived) == 9
+    assert left == [name for name in EXOGENOUS_IDS if name not in derived]
+    with pytest.raises(pytest.skip.Exception, match=r"tools/option_mirror\.py derive"):
+        _cutoffs("vix_family", "MFIV_SPY_5", "close", settings)
+    for name in left:
+        with pytest.raises(pytest.fail.Exception, match=name):
+            _cutoffs("any", name, "close", settings)
 
 
 @pytest.mark.parametrize(("dataset", "series", "column"), EXOGENOUS, ids=EXOGENOUS_IDS)
@@ -232,7 +257,7 @@ def test_load_curated_panel_at_t_equals_the_dev_end_read_up_to_t(
     assert bars is not None, f"curated holds no bars for {symbol}"
     first_bar = min(as_of_dates(bars))
     by_kind: dict[str, set[dt.date]] = {kind: set() for kind in KINDS}
-    sources = [(BARS_DATASET, symbol, "close"), *EXOGENOUS]
+    sources = [(BARS_DATASET, symbol, "close"), *_sweepable()]
     for dataset, name, column in sources:
         for kind, days in _cutoffs(dataset, name, column, settings).items():
             by_kind[kind] |= {d for d in days if first_bar <= d <= dev_end}
@@ -275,7 +300,7 @@ def test_the_served_slice_is_what_the_store_would_have_handed_over(served: _Serv
     """
     settings = real_panel.settings()
     dev_end = settings.splits.dev_end
-    reads = [(ds, name, (*KEYS, col)) for ds, name, col in EXOGENOUS]
+    reads = [(ds, name, (*KEYS, col)) for ds, name, col in _sweepable()]
     reads += [
         (BARS_DATASET, symbol, (*KEYS, "close", "has_distribution")) for symbol in settings.universe
     ]
@@ -326,7 +351,7 @@ def test_the_curated_tier_carries_one_vintage_per_key() -> None:
     disagrees with its observation.
     """
     settings = real_panel.settings()
-    reads = [(ds, name, (*KEYS, col)) for ds, name, col in EXOGENOUS]
+    reads = [(ds, name, (*KEYS, col)) for ds, name, col in _sweepable()]
     reads += [(BARS_DATASET, s, (*KEYS, "close")) for s in settings.universe]
     checked = 0
     for dataset, symbol, columns in reads:

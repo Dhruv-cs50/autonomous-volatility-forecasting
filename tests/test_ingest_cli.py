@@ -50,14 +50,16 @@ VERBS = ("fetch", "build-raw", "curate", "backfill")
 # Spelled out rather than read from the CLI, so a change to the plan is a change to this file.
 UNIVERSE = ("SPY", "QQQ", "IWM")
 VIX_FAMILY = ("VIX", "VIX9D", "VIX1D", "VVIX", "VXN", "RVX", "VIX3M")
-FRED_FAMILY = ("BAA10Y", "DGS10", "T10Y2Y", "DTB3")
+FRED_FETCHED = ("BAA10Y", "DGS10", "T10Y2Y")
+# DTB3 is built and curated from its committed payload but never fetched (R272).
+FRED_FAMILY = (*FRED_FETCHED, "DTB3")
 # Derived by tools/option_mirror.py, never fetched (R270): backfill can only skip them.
 MFIV_FAMILY = tuple(f"MFIV_{symbol}_{h}" for symbol in UNIVERSE for h in (5, 22, 66))
 FULL_PLAN = (
     [("nasdaq_bars", symbol) for symbol in UNIVERSE]
     + [("nasdaq_dividends", symbol) for symbol in UNIVERSE]
     + [("cboe_vix", symbol) for symbol in VIX_FAMILY]
-    + [("fred", symbol) for symbol in FRED_FAMILY]
+    + [("fred", symbol) for symbol in FRED_FETCHED]
 )
 
 # The synthetic store's dev_end is 2023-12-31. Two of these sessions are inside it and two are
@@ -562,7 +564,7 @@ def test_a_configured_series_no_source_can_serve_stops_the_run(
         ("nasdaq_bars", UNIVERSE),
         ("nasdaq_dividends", UNIVERSE),
         ("cboe_vix", VIX_FAMILY),
-        ("fred", FRED_FAMILY),
+        ("fred", FRED_FETCHED),
     ],
 )
 def test_source_limits_fetch_to_that_sources_series(
@@ -716,7 +718,7 @@ def test_fetch_refuses_fred_maintenance_page_and_archives_nothing(
     assert cli.main(["fetch", "--source", "fred"]) == 1
 
     output = _lines(capsys)
-    for symbol in FRED_FAMILY:
+    for symbol in FRED_FETCHED:
         refused = [line for line in output if line.startswith(f"fred/{symbol}:")]
         assert len(refused) == 1
         assert "REFUSED ParseRefused" in refused[0]
@@ -746,11 +748,11 @@ def test_fetch_tells_a_refused_response_from_a_fetch_that_did_not_complete(
     assert cli.main(["fetch"]) == 1
 
     output = _lines(capsys)
-    for symbol in FRED_FAMILY:
+    for symbol in FRED_FETCHED:
         assert any(line.startswith(f"fred/{symbol}: REFUSED ParseRefused") for line in output)
     for symbol in VIX_FAMILY:
         assert any(line.startswith(f"cboe_vix/{symbol}: FAILED RuntimeError") for line in output)
-    assert len([line for line in output if "REFUSED" in line]) == len(FRED_FAMILY)
+    assert len([line for line in output if "REFUSED" in line]) == len(FRED_FETCHED)
     assert len([line for line in output if "FAILED" in line]) == len(VIX_FAMILY)
     # The healthy sources are still fetched, and the refused one archived nothing.
     assert any(line.startswith("nasdaq_bars/SPY: archived") for line in output)
@@ -813,8 +815,12 @@ def test_a_value_error_from_the_transport_is_a_failed_fetch_not_a_refused_payloa
 
     assert cli.main(["fetch", "--source", "fred"]) == 1
 
-    lines = [line for line in _lines(capsys) if line.startswith("fred/")]
-    assert len(lines) == len(FRED_FAMILY)
+    lines = [
+        line
+        for line in _lines(capsys)
+        if line.startswith(tuple(f"fred/{s}:" for s in FRED_FETCHED))
+    ]
+    assert len(lines) == len(FRED_FETCHED)
     assert all("FAILED ValueError" in line for line in lines)
 
 
@@ -913,8 +919,32 @@ def test_backfill_runs_fetch_then_build_raw_then_curate(monkeypatch: pytest.Monk
 
     assert cli.main(["backfill"]) == 0
 
-    assert _stages(events) == ["fetch"] * 17 + ["build_raw"] * 5 + ["curate"] * 23
-    assert events[17] == "build_raw:nasdaq_bars:SPY,QQQ,IWM"
+    assert _stages(events) == ["fetch"] * 16 + ["build_raw"] * 5 + ["curate"] * 23
+    assert events[16] == "build_raw:nasdaq_bars:SPY,QQQ,IWM"
+
+
+@pytest.mark.parametrize("argv", [["backfill"], ["fetch", "--source", "fred"]])
+def test_dtb3_is_never_requested_so_it_cannot_stop_the_daily_run(
+    argv: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``backfill`` is the daily run's first stage and a failed fetch stops the run. No forecast
+    reads DTB3 and FRED answered 403 for it, so it is built and curated from the archive only."""
+    events: list[str] = []
+    _install_stage_spies(monkeypatch, events)
+
+    def fetch(source: str, symbol: str, **kwargs: object) -> Path | None:
+        assert symbol != "DTB3", "DTB3 was requested"
+        return None
+
+    monkeypatch.setattr(cli, "fetch_source", fetch)
+
+    assert cli.main(argv) == 0
+
+    (line,) = [line for line in _lines(capsys) if line.startswith("fred/DTB3: not fetched")]
+    assert "option_mirror.py" in line
+    if argv == ["backfill"]:
+        assert "build_raw:fred:BAA10Y,DGS10,T10Y2Y,DTB3" in events
+        assert "curate:fred:DTB3" in events
 
 
 def test_a_fetch_failure_does_not_stop_backfills_later_stages_but_fails_the_run(
@@ -933,7 +963,7 @@ def test_a_fetch_failure_does_not_stop_backfills_later_stages_but_fails_the_run(
 
     assert cli.main(["backfill"]) == 1
 
-    assert _stages(events) == ["fetch"] * 17 + ["build_raw"] * 5 + ["curate"] * 23
+    assert _stages(events) == ["fetch"] * 16 + ["build_raw"] * 5 + ["curate"] * 23
     assert "fred/BAA10Y: FAILED ConnectionError: fred is serving a maintenance page" in _lines(
         capsys
     )
@@ -970,7 +1000,8 @@ def test_backfill_end_to_end_from_an_empty_store(
     derived = [f"mfiv/{symbol}: {SKIPPED}" for symbol in MFIV_FAMILY]
     assert all(line in output for line in derived), "backfill never derives MFIV"
     if fred_body is None:
-        assert not any(SKIPPED in line for line in output if line not in derived)
+        unfetched = [*derived, f"fred/DTB3: {SKIPPED}"]
+        assert not any(SKIPPED in line for line in output if line not in unfetched)
     else:
         assert all(f"fred/{symbol}: {SKIPPED}" in output for symbol in FRED_FAMILY)
         assert _partition_dates(synthetic_store, Tier.RAW, "fred", "BAA10Y") == []

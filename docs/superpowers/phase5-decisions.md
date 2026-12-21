@@ -2133,19 +2133,28 @@ Of SPY's 48, 46 are in 2017, the days R270 explains. The null tail is 11 or 12 s
 | SPY h=66 | VIX3M | 0.996 | 0.974 | 0.00 |
 | SPY h=5 | VIX9D | 0.993 | 0.932 | -0.60 |
 
-**What merging this asks of another store.** The derived payloads are not in git, so a store without
-them fails the real-data tests that read the MFIV series or the persisted feature table. In order,
-from the repository root:
+**What merging this asks of another store.**
+- **A fresh clone, and CI, need nothing.** The derived payloads are not in git, so the tests that sweep
+  them skip an absent derived series, with a reason naming `tools/option_mirror.py derive`, and keep
+  sweeping every other series. An absent series whose payload is committed still fails.
+- **A store built before this merge** has no `DTB3` and an older feature table, and both fail
+  real-data tests. Run `python -m volab.ingest build-raw`, then `curate`, then
+  `python -m volab.features build`. The MFIV columns are null.
+- **To have the MFIV series too,** before the features build:
+  1. `python tools/option_mirror.py derive --mirror <clone of the mirror>`
+  2. `python -m volab.ingest build-raw --source option_mfiv`, then the same with `curate`
 
-1. `VOLAB_EXOGENOUS=DTB3 python -m volab.ingest build-raw --source fred`, then the same with `curate`
-2. `python tools/option_mirror.py derive --mirror <clone of the mirror>`
-3. `python -m volab.ingest build-raw --source option_mfiv`, then the same with `curate`
-4. `python -m volab.features build`
+**`DTB3` is never requested by `fetch` or `backfill`.** `backfill` is the daily run's first stage and
+one failed fetch stops that run, so a 403 on a series no forecast reads would have blocked every
+daily forecast. `build-raw` and `curate` still take it from the committed payload, which already
+covers everything up to `dev_end`. A failure on any other series still exits 1.
 
-- `config/base.yaml` now lists `DTB3`, so a routine `volab.ingest fetch` asks FRED for it. While FRED
-  answers 403, that prints FAILED and exits 1.
-- The daily champion's definition hash changes, because it covers `config/base.yaml`, the models and
-  the features. That is the over-coverage it is designed for.
+**`derive` refuses a mirror that is not the committed one.** The commit and every file's SHA-256 must
+equal `docs/option-mirror-manifest.json`. The stored series were first derived before that check
+existed; running `derive` again with it passed, and every payload came out byte-identical.
+
+**The daily champion's definition hash changes,** because it covers `config/base.yaml`, the models and
+the features. That is the over-coverage it is designed for.
 
 **Known limits.**
 - The ETF options are American. Early exercise is not modelled, which biases the estimate; the Cboe

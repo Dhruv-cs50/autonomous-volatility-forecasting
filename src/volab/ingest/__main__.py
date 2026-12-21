@@ -47,6 +47,14 @@ EXOGENOUS_SOURCE: dict[str, str] = {
     **{name: "option_mfiv" for name in MFIV_SERIES.values()},
 }
 
+# Never requested. ``backfill`` is the daily run's first stage and one failed fetch stops that run,
+# so a series no forecast reads must not be able to fail it (R272).
+NOT_FETCHED: dict[str, str] = {
+    RATE_SERIES: (
+        "only tools/option_mirror.py derive reads it, up to dev_end, and its payload is committed"
+    )
+}
+
 
 _EPILOG = (
     "fetch reports each series as archived, nothing new, REFUSED or FAILED. "
@@ -119,6 +127,9 @@ def _fetch(settings: Settings, only: str | None) -> int:
                 print(f"  {source}: derived by tools/option_mirror.py derive, not fetched")
             continue
         for symbol in symbols:
+            if symbol in NOT_FETCHED:
+                print(f"  {source}/{symbol}: not fetched, {NOT_FETCHED[symbol]}")
+                continue
             try:
                 path = fetch_source(source, symbol, settings=settings)
             except VolabError as exc:

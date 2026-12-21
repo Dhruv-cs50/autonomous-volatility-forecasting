@@ -91,6 +91,17 @@ def manifest(mirror: Path) -> dict:
     }
 
 
+def _verified_commit(mirror: Path) -> str:
+    """The mirror's commit, once it and every file hash equal the committed manifest's."""
+    found, committed = manifest(mirror), json.loads(MANIFEST.read_text())
+    differs = [] if found["commit"] == committed["commit"] else ["commit"]
+    names = found["files"].keys() | committed["files"].keys()
+    differs += sorted(n for n in names if found["files"].get(n) != committed["files"].get(n))
+    if differs:
+        raise SystemExit(f"{mirror} is not the mirror {MANIFEST} records; differs in {differs}")
+    return str(found["commit"])
+
+
 def _close(day: dt.date) -> dt.datetime:
     return dt.datetime.combine(day, dt.time(16), tzinfo=_NEW_YORK)
 
@@ -209,7 +220,7 @@ def _derive(mirror: Path, symbols: Sequence[str]) -> None:
     # The store hands ``as_of`` back as datetime64; ``derive`` compares it with dates.
     rates = frame.set_index(as_of_dates(frame))[VALUE_COLUMN]
     sessions = sessions_between(get_calendar(settings), INGEST_FLOOR, end)
-    commit = manifest(mirror)["commit"]
+    commit = _verified_commit(mirror)
     stamp = dt.datetime.now(dt.UTC)
     for symbol in symbols:
         for h, values in derive(mirror, symbol, B1_HORIZONS, rates, sessions).items():

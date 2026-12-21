@@ -8,6 +8,7 @@ from __future__ import annotations
 import datetime as dt
 import gzip
 import importlib.util
+import json
 import math
 import subprocess
 from pathlib import Path
@@ -152,7 +153,10 @@ def test_the_command_reads_the_store_and_a_blank_day_uses_the_rate_before_it(
     for day in (tuesday, after_dev_end):
         _day(day, 0.2).to_parquet(mirror / "spy" / f"options_{day.year}.parquet")
     monkeypatch.setattr(tool, "load_settings", lambda: settings)
-    monkeypatch.setattr(tool, "manifest", lambda _: {"commit": "abc"})
+    monkeypatch.setattr(tool, "manifest", lambda _: {"commit": "abc", "files": {}})
+    committed = settings.storage_root / "manifest.json"
+    committed.write_text(json.dumps({"commit": "abc", "files": {}}))
+    monkeypatch.setattr(tool, "MANIFEST", committed)
 
     tool._derive(mirror, ["SPY"])
 
@@ -164,6 +168,39 @@ def test_the_command_reads_the_store_and_a_blank_day_uses_the_rate_before_it(
     (payload,) = root.glob("*.csv.gz")
     lines = gzip.decompress(payload.read_bytes()).decode().split()
     assert lines == ["DATE,MFIV_SPY_22", f"12/12/2023,{to_vix_points(sigma2)!r}"]
+
+
+@pytest.mark.parametrize(
+    ("commit", "files", "named"),
+    [
+        ("other", {"spy/a.parquet": "1", "spy/b.parquet": "2"}, "commit"),
+        ("abc", {"spy/a.parquet": "1", "spy/b.parquet": "9"}, "spy/b.parquet"),
+        ("abc", {"spy/a.parquet": "1"}, "spy/b.parquet"),
+        (
+            "abc",
+            {"spy/a.parquet": "1", "spy/b.parquet": "2", "spy/c.parquet": "3"},
+            "spy/c.parquet",
+        ),
+    ],
+    ids=["commit", "changed", "missing", "extra"],
+)
+def test_derive_refuses_a_mirror_that_is_not_the_committed_one(
+    tool: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    commit: str,
+    files: dict[str, str],
+    named: str,
+) -> None:
+    committed = tmp_path / "manifest.json"
+    committed.write_text(
+        json.dumps({"commit": "abc", "files": {"spy/a.parquet": "1", "spy/b.parquet": "2"}})
+    )
+    monkeypatch.setattr(tool, "MANIFEST", committed)
+    monkeypatch.setattr(tool, "manifest", lambda _: {"commit": commit, "files": files})
+    monkeypatch.setattr(tool, "archive_payload", lambda *a, **k: pytest.fail("archived"))
+    with pytest.raises(SystemExit, match=named):
+        tool._derive(tmp_path, ["SPY"])
 
 
 def test_a_missing_or_unbracketed_day_is_null_not_filled(tool: ModuleType, tmp_path: Path) -> None:
