@@ -1967,9 +1967,10 @@ SPY.
 set is refused (it needs 20) and no DM or SPA result is claimed. `har_rv_iv` cannot answer h=66, so
 these cells compare VIX3M with the HAR and GARCH models, not own-index with VIX, and VIX3M is an S&P
 500 index for all three symbols. IWM is the most favourable: `har_rv_iv_own` is alone in the 75% set
-under both losses. SPY and QQQ do not repeat that.
+under both losses. SPY and QQQ do not repeat that. The p-values below compare the two models in the
+table; the harness claims none of them, IWM's included, because the effective sample is too small.
 
-| Symbol | Loss | `har_levels` | `har_rv_iv_own` | DM p, not claimed |
+| Symbol | Loss | `har_levels` | `har_rv_iv_own` | DM p (n_eff about 17, none claimed) |
 |--------|-------|-------------|-----------------|-------------------|
 | SPY | QLIKE | -3.8407 | -3.8378 | 0.649 / 0.549 |
 | SPY | MSE | 4.527e-05 | 4.548e-05 | 0.863 / 0.828 |
