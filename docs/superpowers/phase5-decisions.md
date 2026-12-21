@@ -2113,8 +2113,9 @@ Of SPY's 48, 46 are in 2017, the days R270 explains. The null tail is 11 or 12 s
   0.4% at h=22 and 1.3% at h=66, so the error from the quoting convention is far smaller.
 
 **Checks.**
-- **Byte identity.** Against a store built from the code before B1, every curated file that existed is
-  byte-identical, and so is every target file. All 42 existing `har_daily` columns are exactly equal
+- **Byte identity.** Every curated series was rebuilt from raw with the B1 code. Against a store built
+  from the code before B1, every curated file that existed is byte-identical, and so is every
+  target file. All 42 existing `har_daily` columns are exactly equal
   over 6,936 rows. A control with one value moved by one unit in the last place failed the comparison.
 - **Leakage.** The curate, load, model-input, target and feature truncation tests pass with the new
   series covered, compared exactly (190 tests with the seal and holdout-scan tests).
@@ -2131,6 +2132,20 @@ Of SPY's 48, 46 are in 2017, the days R270 explains. The null tail is 11 or 12 s
 | IWM h=22 | RVX | 0.996 | 0.939 | 0.23 |
 | SPY h=66 | VIX3M | 0.996 | 0.974 | 0.00 |
 | SPY h=5 | VIX9D | 0.993 | 0.932 | -0.60 |
+
+**What merging this asks of another store.** The derived payloads are not in git, so a store without
+them fails the real-data tests that read the MFIV series or the persisted feature table. In order,
+from the repository root:
+
+1. `VOLAB_EXOGENOUS=DTB3 python -m volab.ingest build-raw --source fred`, then the same with `curate`
+2. `python tools/option_mirror.py derive --mirror <clone of the mirror>`
+3. `python -m volab.ingest build-raw --source option_mfiv`, then the same with `curate`
+4. `python -m volab.features build`
+
+- `config/base.yaml` now lists `DTB3`, so a routine `volab.ingest fetch` asks FRED for it. While FRED
+  answers 403, that prints FAILED and exits 1.
+- The daily champion's definition hash changes, because it covers `config/base.yaml`, the models and
+  the features. That is the over-coverage it is designed for.
 
 **Known limits.**
 - The ETF options are American. Early exercise is not modelled, which biases the estimate; the Cboe
