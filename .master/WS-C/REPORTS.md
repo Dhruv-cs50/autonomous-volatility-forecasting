@@ -78,3 +78,22 @@ Interface changes: FEATURE_COLUMNS gains 6 columns at the end; COHORTS gains two
 Assumptions made: DTB3 is in settings.exogenous for the derive tool only; the panel does not read it (test_load_truncation counts panel series without it).
 Blockers or decisions needed from master: (1) Dhruv's yes to download FRED DTB3 (https://fred.stlouisfed.org/graph/fredgraph.csv?id=DTB3, ~0.35-0.40 MB, into tracked data/vendor_payloads/fred/DTB3/), or rate 0 as a recorded limitation. (2) Domain h=1: (a) additive Domain.horizons in models/base.py (my lean) or (b) ModelSkip at h=1, no base.py change. test_compare currently pins answering(1) including b1 cohorts.
 Next: Task 5 on (1); the h=1 fix on (2).
+
+---
+REPORT WS-C | BLOCKED | sprint 2 — FRED refused the DTB3 download with HTTP 403. The h=1 ruling is done and pushed (fb0d266).
+Done: S9, Domain.horizons as you ruled, recorded in R271. MFIV_DOMAIN is the only domain that sets it. Domain.bound is the one shared wording, used by Domain.__post_init__, Cohort.refusal and daily/forecast.py.
+Evidence:
+- Seven tests failed before the change; the four affected files now pass (440 tests). ruff and mypy are clean.
+- Whole suite: 3300 passed, 16 failed, 12 skipped. 14 of the failures are in test_load_truncation, which needs the missing MFIV series. The other two (test_truncation_equivalence span-fix, test_walkforward per-origin rows) read the stored feature table, which is not rebuilt yet. I expect Task 5 to clear all 16; that is not confirmed.
+- DTB3: I ran `VOLAB_EXOGENOUS=DTB3 python -m volab.ingest fetch --source fred`. I first checked that this setting limits the plan to DTB3 alone. All 3 built-in attempts ended in 403 Forbidden. Nothing was archived, and I have not retried or tried another source.
+Files changed: src/volab/models/{base.py, iv.py}, src/volab/daily/forecast.py, tests/{test_domain.py, test_mfiv_features_and_model.py, test_compare.py, test_daily_forecast.py}, docs/superpowers/phase5-decisions.md.
+Interface changes: Domain gains `horizons` (default None) and the `bound` property. It also gains a __repr__ that shows `horizons` only when set, because the reveal's champion block records repr(model.domain). The repr of every other registered contestant matches the previous commit.
+Assumptions made: "hash unchanged" means equal domains still hash equal; the raw hash number differs because there is one more field, and nothing stores it.
+Correction to your ruling: b1-mfiv accepts h=5 and 22 but still refuses h=66, because har_rv_iv does. b1-mfiv-h66 accepts 5, 22 and 66.
+Blockers or decisions needed from master: how to get the rate. Options for Dhruv:
+(a) My pick: Dhruv opens https://fred.stlouisfed.org/graph/fredgraph.csv?id=DTB3 in their own browser, saves the file and gives me the path. I archive it through the normal archive function.
+(b) I rerun the same command once, later. The same request code last archived the other three FRED series on 2026-12-11, so the block may be temporary.
+(c) Use a rate of 0 and record it as a limitation. By arithmetic, at a 5% rate this understates variance by about 0.4% at h=22 and 1.3% at h=66.
+I do not suggest changing the request headers to get past the 403.
+Also for you: the daily ingest fetches BAA10Y, DGS10 and T10Y2Y from the same host with the same code, so it may be getting 403s too. I did not check, because the yes covered DTB3 only.
+Next: once the rate is settled, the rest of Task 5: derive, curate, rebuild features, byte identity (the compare script is ready), leak checks, reveal check, whole suite, PR. No counted runs.
