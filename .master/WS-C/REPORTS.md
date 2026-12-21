@@ -97,3 +97,19 @@ Blockers or decisions needed from master: how to get the rate. Options for Dhruv
 I do not suggest changing the request headers to get past the 403.
 Also for you: the daily ingest fetches BAA10Y, DGS10 and T10Y2Y from the same host with the same code, so it may be getting 403s too. I did not check, because the yes covered DTB3 only.
 Next: once the rate is settled, the rest of Task 5: derive, curate, rebuild features, byte identity (the compare script is ready), leak checks, reveal check, whole suite, PR. No counted runs.
+
+---
+REPORT WS-C | DONE | sprint 2 (the PR link and final head SHA are in the message to the master: this file is committed before the PR exists)
+Done: Task 5 (S8) and the three review fixes (S10, 1f06c4c). DTB3 archived from Dhruv's hand download (302,073 bytes, 68,080 compressed). Nine MFIV series derived and curated, features rebuilt, R272 written. origin/main (#45) merged in.
+Evidence:
+- Fresh clone at 1f06c4c, CI's exact steps: 3320 passed, 0 failed, 18 skipped. The skips are the nine MFIV series, once each in the curate sweep and the load sweep. GitHub CI on 1f06c4c: success.
+- Full store at 1f06c4c: 3338 passed, 0 failed, 0 skipped. ruff and mypy clean.
+- Byte identity: every existing curated and target file identical after a full rebuild with the B1 code; all 42 existing har_daily columns exactly equal over 6,936 rows; a one-ulp control failed as it should.
+- The mirror matches the committed manifest; a second derive with the check on gave byte-identical payloads.
+- expected_looks 38. trials.jsonl, comparisons.jsonl and holdout_access.jsonl are unchanged against main. No counted run.
+Files changed: see the PR.
+Interface changes: Domain.horizons and Domain.bound; 6 feature columns; cohorts b1-mfiv and b1-mfiv-h66; exogenous gains DTB3 and 9 MFIV series; fetch and backfill never request DTB3.
+Assumptions made: none open.
+Blockers or decisions needed from master: review and merge. Separately, Dhruv decides whether to run the b1 cohorts (counted trials).
+Follow-ups, not done: har_rv_iv could declare `horizons`; the daily ingest's other three FRED series use the same request that got the 403 for DTB3, unchecked.
+Next: idle.
