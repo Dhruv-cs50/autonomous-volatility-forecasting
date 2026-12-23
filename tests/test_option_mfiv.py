@@ -96,15 +96,16 @@ def test_k0_is_the_strike_below_the_forward() -> None:
     assert _forward_and_k0(_chain(forward=100.5))[1] == 100.0
 
 
-def test_k0_moves_down_to_a_strike_with_both_quotes() -> None:
-    intact = _chain(forward=100.99)
-    damaged = _set(intact, 100.0, "put", bid=float("nan"))
-    k0 = _forward_and_k0(damaged)[1]
-    assert k0 == 99.0
-    both = damaged[(damaged["strike"] == k0) & damaged["bid"].notna()]
-    assert set(both["type"]) == {"call", "put"}
-    result = expiry_variance(damaged, TAU, RATE)
-    assert result == pytest.approx(expiry_variance(intact, TAU, RATE), rel=0.01)
+@pytest.mark.parametrize("days", [30, 5])
+@pytest.mark.parametrize("kind", ["put", "call"])
+def test_a_one_sided_k0_is_filled_by_parity(kind: str, days: int) -> None:
+    tau = days / 365
+    intact = _chain(tau=tau, forward=100.99)
+    damaged = _set(intact, 100.0, kind, bid=float("nan"))
+    calls, puts = damaged[damaged["type"] == "call"], damaged[damaged["type"] == "put"]
+    assert forward_and_k0(calls, puts, tau, RATE)[1] == 100.0
+    result = expiry_variance(damaged, tau, RATE)
+    assert result == pytest.approx(expiry_variance(intact, tau, RATE), rel=0.01)
 
 
 def test_two_consecutive_zero_bids_stop_the_walk() -> None:
