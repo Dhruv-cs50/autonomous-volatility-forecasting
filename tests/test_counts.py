@@ -272,6 +272,24 @@ def test_trials_appended_after_a_torn_ledger_line_are_each_counted(tmp_path: Pat
 
     assert append_trials([trial, trial], root=tmp_path, at=at, sha="abc", dirty=False) == 2
 
-    assert count_trials(tmp_path) == counts.count_all(tmp_path).trials == 3
+    # The fragment is a line but not a record: ``count_all`` counts parsed records (audit
+    # finding 2), while ``walkforward.count_trials`` still counts non-blank lines.
+    assert count_trials(tmp_path) == 3
+    assert counts.count_all(tmp_path).trials == 2
     for line in path.read_text(encoding="utf-8").splitlines()[1:]:
         assert json.loads(line)["model"] == "har"
+
+
+def test_a_torn_line_is_not_counted_as_a_record_in_any_ledger(tmp_path: Path) -> None:
+    """Audit finding 2: a fragment followed by two records counts as two, in each ledger."""
+    for ledger_path in (
+        TRIAL_LEDGER,
+        candidate.AGENT_TRIAL_LEDGER,
+        candidate.AGENT_COMPARISON_LEDGER,
+    ):
+        path = tmp_path / ledger_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('{"a": 1, "b\n[1, 2]\n{"a": 2}\n\n{"a": 3}\n', encoding="utf-8")
+    result = counts.count_all(tmp_path)
+    assert (result.trials, result.agent_trials, result.agent_comparisons) == (2, 2, 2)
+    assert result.total == 4
