@@ -5,7 +5,8 @@
 Every number in this paper cites the committed file it comes from. **Citations are pinned to commit
 `20d4055`** (branch `agent/finish`), because some sources, `docs/leak-plant-round.md` in
 particular, changed when the F1-05d reruns landed; §5.4's follow-up paragraph cites `1404d6d`, and the matched
-implied-vol record (§3.1, §3.3, §8, R251) cites `4791eaf`. A citation names a file and a ruling (`R237`),
+implied-vol record (§3.1, §3.3, §8, R251) cites `4791eaf`, and the B1 record (§3.1, §3.3, §8, R274)
+cites `84d874d`. A citation names a file and a ruling (`R237`),
 a section heading, or a board row; paths are relative to the repository root. Counts read straight
 from the ledgers are printed, and asserted, by `python3 docs/paper/ledger_counts.py .`, which reads
 only.
@@ -154,7 +155,8 @@ is still in the file, including the superseded ones; none was removed (`docs/hol
 | **before the holdout** | | **414** | |
 | the holdout read | `82e0190` | 150 | `docs/holdout-results.md` |
 | `matched-iv` at h=22 and `matched-iv-h66` at h=66 | `6937ea9` | 90 | 48 + 42; development window, run after the holdout read (R251) |
-| **total** | | **654** | |
+| `b1-mfiv` at h=5 and h=22 | `d08621c` | 96 | development window, run after the holdout read (R274) |
+| **total** | | **750** | |
 
 Sources: `docs/holdout-preregistration.md` §4 for the first four rows; commits, line counts and the
 total are printed by `docs/paper/ledger_counts.py`. **150 of the lines carry `git_dirty: true`**.
@@ -170,8 +172,8 @@ conditional variance under skew-t innovations; the development run measured a fo
 closed form from R127 on, so it has no Monte Carlo error (same file, §1).
 
 `data/comparisons.jsonl` held 52 records at registration and at read, and 76 after it
-(`docs/holdout-results.md` § "What was read, and how often"). It holds 88 now, with the 12 from the
-`matched-iv` runs (`docs/paper/ledger_counts.py`).
+(`docs/holdout-results.md` § "What was read, and how often"). It holds 100 now, with 12 from the
+`matched-iv` runs and 12 from the `b1-mfiv` run (`docs/paper/ledger_counts.py`).
 
 **Development results are not comparable with the holdout's.** The development runs used stride 5
 and a different window (`docs/holdout-results.md` § "Losses"). One development figure, as a
@@ -222,7 +224,8 @@ before a fit, and evaluations refused by the audit or killed after fitting, leav
 ### 3.3 All ledgers together
 
 462 trial lines across all ledgers at read (414 + 48), and 612 after it (`docs/holdout-results.md`
-§ "What was read, and how often"). With the 90 `matched-iv` lines, 702 now (`docs/paper/ledger_counts.py`).
+§ "What was read, and how often"). With the 90 `matched-iv` lines and the 96 `b1-mfiv` lines, 798 now
+(`docs/paper/ledger_counts.py`).
 
 ## 4. The holdout read
 
@@ -439,7 +442,7 @@ search excerpts, not the live pages, and are not legal advice (same file, "Not c
 
 ## 8. Future work
 
-None of the following is part of the holdout claim, and only A has results:
+None of the following is part of the holdout claim, and only A and B1 have results:
 
 - **A, matched implied-vol indices** (VXN, RVX and VIX3M, and a contestant on each ETF's own index).
   Built (R250), and its cohorts recorded at h=22 and h=66 at `4791eaf`
@@ -451,7 +454,12 @@ None of the following is part of the holdout claim, and only A has results:
 - **B1, option-implied variance**: model-free implied variance from each ETF's own option chain.
   Exploratory, on 2016-2025 only, because the 2026 holdout is spent and the chain data ends in
   December 2025; it makes no confirmatory claim
-  (`docs/superpowers/specs/2026-12-15-option-implied-variance-b1-design.md` § "Decided"). B2, a test
+  (`docs/superpowers/specs/2026-12-15-option-implied-variance-b1-design.md` § "Decided"). Its cohort
+  was recorded at h=5 and h=22 at `84d874d` (`docs/superpowers/phase5-decisions.md` R274): 96
+  exploratory trials. The rule set before the run, that it beat the ETF's own index for QQQ and IWM
+  at h=5 under both losses, **is not met**, and for QQQ and IWM there is no measurable difference at
+  either horizon. SPY differs in both directions: better than VIX9D at h=5, worse than VIX at h=22
+  under QLIKE. A result in one symbol was declared a direction in advance, not a result. B2, a test
   of whether the forecasts are worth money, comes after it with its own design (same file).
 - **A fresh, independently authored plant round**, registered before it runs (§5.4).
 - **Phase 3's implied-vol contestant**, which needs a later, separately registered read
@@ -464,8 +472,8 @@ None of the following is part of the holdout claim, and only A has results:
 All read-only, from a checkout:
 
 - `python3 docs/paper/ledger_counts.py .` prints the ledger counts by run and asserts the totals
-  (654 lines, 150 of them dirty; 414 before the holdout run, 150 in it and 90 after it; 48 agent
-  trials, 12 cohorts, 4 sprints; 88 comparisons, 24 agent comparisons; 81 audit lines, 39 looks).
+  (750 lines, 150 of them dirty; 414 before the holdout run, 150 in it and 186 after it; 48 agent
+  trials, 12 cohorts, 4 sprints; 100 comparisons, 24 agent comparisons; 81 audit lines, 39 looks).
   The other ledger figures (462, 612, 52, 76) are in the cited documents.
 - `python -m volab.leaderboard` prints every contestant, confidence set and DM pair; the holdout run
   is the section headed `run 2026-12-14T22:31:36.544078+00:00 sha 82e0190f`
