@@ -18,6 +18,7 @@ Board ids F4-01..F4-05 (plan tasks 1-5). Tasks 3-5 done.
 | WS-C-S9 | `Domain.horizons`, b1 cohorts refuse h=1 (master's ruling, R271) | Engineer | 1h | ruling | Done (fb0d266) |
 | WS-C-S10 | Master's review: fresh-clone skips, DTB3 never fetched, derive verifies the mirror | Engineer | 1h | S8 | Done (1f06c4c); fresh clone 3320 passed, 18 skipped; full store 3338 passed |
 | WS-C-S11 | One b1 cohort instead of two (R273), approved by Dhruv as "Fix the groups" | Engineer | 1h | S9 | Done (428987a) on agent/b1-cohort-fix; PR waits for #46 |
+| WS-C-S12 | Record b1-mfiv at h=5 and h=22 once (R274), approved by Dhruv; paper counts | Engineer | 1h | S11 | In progress on agent/record-b1-mfiv |
 
 ## Checklist
 - [x] Download approval relayed from Dhruv ("B: 2016-2025 only")
