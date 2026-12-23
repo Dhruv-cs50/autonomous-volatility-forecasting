@@ -30,13 +30,13 @@ def _ncdf(x: float) -> float:
     return 0.5 * (1.0 + math.erf(x / math.sqrt(2.0)))
 
 
-def _bs(strike: float, sigma: float, tau: float, *, call: bool) -> float:
-    d1 = (math.log(FORWARD / strike) + 0.5 * sigma**2 * tau) / (sigma * math.sqrt(tau))
+def _bs(strike: float, sigma: float, tau: float, *, call: bool, forward: float = FORWARD) -> float:
+    d1 = (math.log(forward / strike) + 0.5 * sigma**2 * tau) / (sigma * math.sqrt(tau))
     d2 = d1 - sigma * math.sqrt(tau)
     disc = math.exp(-RATE * tau)
     if call:
-        return disc * (FORWARD * _ncdf(d1) - strike * _ncdf(d2))
-    return disc * (strike * _ncdf(-d2) - FORWARD * _ncdf(-d1))
+        return disc * (forward * _ncdf(d1) - strike * _ncdf(d2))
+    return disc * (strike * _ncdf(-d2) - forward * _ncdf(-d1))
 
 
 def _chain(
@@ -44,11 +44,12 @@ def _chain(
     tau: float = TAU,
     strikes: range = range(50, 201),
     expiration: dt.date = dt.date(2024, 2, 1),
+    forward: float = FORWARD,
 ) -> pd.DataFrame:
     rows = []
     for k in strikes:
         for kind in ("call", "put"):
-            price = _bs(float(k), sigma, tau, call=kind == "call")
+            price = _bs(float(k), sigma, tau, call=kind == "call", forward=forward)
             rows.append(
                 {
                     "expiration": expiration,
@@ -80,6 +81,30 @@ def test_forward_comes_from_put_call_parity() -> None:
     forward, k0 = forward_and_k0(calls, puts, TAU, RATE)
     assert forward == pytest.approx(100.0, abs=0.01)
     assert k0 == 100.0
+
+
+def _forward_and_k0(chain: pd.DataFrame) -> tuple[float, float]:
+    return forward_and_k0(chain[chain["type"] == "call"], chain[chain["type"] == "put"], TAU, RATE)
+
+
+def test_forward_off_a_listed_strike_needs_the_k0_correction() -> None:
+    # F = 100.99 sits between strikes, so -(F/K0 - 1)^2 / tau is non-zero; dropping it is +3.5%.
+    assert expiry_variance(_chain(forward=100.99), TAU, RATE) == pytest.approx(0.04, rel=0.02)
+
+
+def test_k0_is_the_strike_below_the_forward() -> None:
+    assert _forward_and_k0(_chain(forward=100.5))[1] == 100.0
+
+
+def test_k0_moves_down_to_a_strike_with_both_quotes() -> None:
+    intact = _chain(forward=100.99)
+    damaged = _set(intact, 100.0, "put", bid=float("nan"))
+    k0 = _forward_and_k0(damaged)[1]
+    assert k0 == 99.0
+    both = damaged[(damaged["strike"] == k0) & damaged["bid"].notna()]
+    assert set(both["type"]) == {"call", "put"}
+    result = expiry_variance(damaged, TAU, RATE)
+    assert result == pytest.approx(expiry_variance(intact, TAU, RATE), rel=0.01)
 
 
 def test_two_consecutive_zero_bids_stop_the_walk() -> None:

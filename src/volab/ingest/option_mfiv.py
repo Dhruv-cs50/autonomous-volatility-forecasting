@@ -11,6 +11,8 @@ Rules a reader would otherwise have to reverse-engineer:
 - A quote is dropped before anything else if its bid or ask is missing, its ask is not positive,
   or it is crossed (bid > ask). Strike spacing ``ΔK`` is then taken over the strikes that survive
   the walk, so a dropped quote gives exactly the result of deleting it.
+- K0 is the largest strike at or below F with both a valid call and a valid put, so its centre
+  term is always the call/put average; losing one side at a strike moves K0 down past it.
 - A zero bid stays in the walk: one is skipped, two in a row end it.
 - Too few usable strikes, no forward, no bracketing pair of expiries, or a non-positive variance
   all give ``None``. A later expiry is never used in place of a missing one, and nothing is filled.
@@ -55,7 +57,9 @@ def _valid(quotes: pd.DataFrame) -> pd.DataFrame:
 def forward_and_k0(
     calls: pd.DataFrame, puts: pd.DataFrame, tau: float, rate: float
 ) -> tuple[float, float]:
-    """Put-call-parity forward at the strike minimising |C - P|, and K0 (max strike <= F).
+    """Put-call-parity forward at the strike minimising |C - P|, and K0.
+
+    K0 is the largest strike <= F among those with both a valid call and a valid put.
 
     Raises ``ValueError`` if no strike has a valid call and put quote.
     """
@@ -66,11 +70,10 @@ def forward_and_k0(
     gap = (c[both] - p[both]).abs()
     k_star = float(gap.index[int(gap.to_numpy().argmin())])
     forward = k_star + math.exp(rate * tau) * float(c[k_star] - p[k_star])
-    strikes = c.index.union(p.index)
     # shortcut: tolerance keeps parity's float noise (F = 99.999...) from pushing K0 down a strike
-    below = strikes[strikes <= forward * (1 + 1e-12)]
+    below = both[both <= forward * (1 + 1e-12)]
     if below.empty:
-        raise ValueError("no strike at or below the forward")
+        raise ValueError("no strike with both quotes at or below the forward")
     return forward, float(below.max())
 
 
@@ -105,9 +108,8 @@ def _strikes_used(
     c, p = _valid(calls), _valid(puts)
     below = _walk(p, sorted((k for k in p.index if k < k0), reverse=True))
     above = _walk(c, sorted(k for k in c.index if k > k0))
-    at_k0 = [float(q["mid"].to_dict()[k0]) for q in (p, c) if k0 in q.index]
-    centre = [(k0, sum(at_k0) / len(at_k0))] if at_k0 else []
-    return forward, k0, sorted([*below, *centre, *above])
+    centre = (k0, (float(p["mid"].to_dict()[k0]) + float(c["mid"].to_dict()[k0])) / 2)
+    return forward, k0, sorted([*below, centre, *above])
 
 
 def usable_strikes(chain_one_expiry: pd.DataFrame, tau: float, rate: float) -> int:
