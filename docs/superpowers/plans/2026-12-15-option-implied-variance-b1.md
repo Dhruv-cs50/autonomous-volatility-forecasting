@@ -239,9 +239,9 @@ These supersede the tasks below wherever they differ.
   `MFIV_COLUMNS`. `_PINNED_VOCABULARY` stays unchanged.
 - Modify: `src/volab/models/iv.py`. Add `MFIV_DOMAIN`, `HarRvMfiv` and `har_rv_mfiv()`, reusing A's
   `_fit_matched`.
-- Modify: `src/volab/compare/cohorts.py`. Add `B1_MFIV = Cohort("b1-mfiv", (*multistep_members(SHOOTOUT.models), har_rv_iv(), har_rv_iv_own(), har_rv_mfiv()))`,
-  and a `b1-mfiv-h66` cohort if 66 is in `B1_HORIZONS`, mirroring A's h66 cohort. Both are commented
-  as exploratory.
+- Modify: `src/volab/compare/cohorts.py`. Add `B1_MFIV = Cohort("b1-mfiv", (*multistep_members(SHOOTOUT.models), har_rv_iv_own(), har_rv_mfiv()))`,
+  commented as exploratory. (Changed by R273: this was two cohorts, one of them with `har_rv_iv()`,
+  which duplicates `har_rv_iv_own()` at h=5 and, for SPY, at h=22.)
 - Test: `tests/test_mfiv_features_and_model.py`.
 
 **Interfaces:**
@@ -260,7 +260,7 @@ These supersede the tasks below wherever they differ.
     absent from `per_horizon`. If it falls back, set `max_horizon`/membership so it refuses instead;
   - `ModelSkip` at a null origin, and on too few training rows;
   - `conformance_suite` at each h in `B1_HORIZONS`;
-  - `test_the_b1_cohorts_are_exploratory_and_leave_the_others_alone`: the `SHOOTOUT`, `MULTISTEP`,
+  - `test_the_b1_cohort_is_exploratory_and_leaves_the_others_alone`: the `SHOOTOUT`, `MULTISTEP`,
     `PHASE3_IV` and A cohort objects are unchanged.
 - [ ] **Step 2: Run them.** Expected: FAIL.
 - [ ] **Step 3: Implement.**
@@ -297,4 +297,4 @@ These supersede the tasks below wherever they differ.
   - that no evaluation was run.
   Update the board, commit and push.
 - [ ] **Step 8: Stop.** Open a PR. Ask Dhruv whether to merge and, separately, whether to run the
-  `b1-mfiv` cohorts.
+  `b1-mfiv` cohort.

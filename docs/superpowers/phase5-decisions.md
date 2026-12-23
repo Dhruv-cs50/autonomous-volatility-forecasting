@@ -2164,3 +2164,135 @@ the features. That is the over-coverage it is designed for.
 - The mirror is third-party data whose original went offline in 2026. It is checked by hash, not
   against a second source.
 - Weekend scaling was a concern at h=1 only, which is dropped (R270).
+
+## R273 — one b1 cohort instead of two: `har_rv_iv` leaves, because it duplicates `har_rv_iv_own`
+
+**Dhruv's decision, 2026-12-20, relayed by the master session: "Fix the groups".** It covers the cohort
+definitions only. No counted run is approved.
+
+**The problem.** `b1-mfiv` held both `har_rv_iv` and `har_rv_iv_own`. At h=5 both read VIX9D for every
+symbol, and at h=22 both read VIX for SPY. The confidence set refuses identical contestants (R251), so
+those cells would have spent trials and returned no set.
+
+**The change.** `b1-mfiv` is now the multistep members, `har_rv_iv_own` and `har_rv_mfiv`: eight
+contestants, answering h = 5, 22 and 66. That was `b1-mfiv-h66`, which is removed. The own index stays
+because it is the closer benchmark for an own-chain measure, and R251 already records VIX against it.
+
+**What this replaces.** The cohort lines of R271 (`b1-mfiv` at h = 5 and 22, `b1-mfiv-h66` at h = 5, 22
+and 66), and R272's mention of two b1 cohorts. The rest of R270-R272 stands.
+
+**Nothing recorded is renamed.** Neither b1 name, nor `har_rv_mfiv`, is on any trial or comparison
+ledger, on any local or remote ref or in any worktree. `matched-iv` and `matched-iv-h66` have recorded
+lines and are unchanged.
+
+**The guard.** A test compares the *values* each implied-variance contestant reads, per symbol and
+horizon, because for SPY `iv_var_own_h22` is `iv_var_h22` under another name. The same check run on
+`matched-iv` finds the pairs R251 met.
+
+No evaluation, walk-forward run or agent sprint was run.
+
+## R274 — the b1-mfiv cohort is recorded at h=5 and h=22: the decision rule is not met; SPY differs, the other two do not
+
+**Verdict: no decision changes.** The rule written before the run asked for `har_rv_mfiv` to beat
+`har_rv_iv_own` for both QQQ and IWM at h=5, under both losses, in both DM columns. It does so in
+none of those four cells. For QQQ and IWM at both horizons there is **no measurable difference**
+between the two: both are in the 90% confidence set and no DM test between them is significant.
+**SPY is different, in both directions.** At h=5 the own-chain measure is better than VIX9D under
+both losses, and under QLIKE it is alone in the 90% set. At h=22, under QLIKE, VIX is better than
+it. By the rule's own words, a result in one symbol is a direction, not a result. Development window,
+2021-01-04 to 2025-12-10 (h=5) and to 2025-11-25 (h=22), stride 5. This record adds 96 trials and
+12 comparisons, which takes the ledgers to 750 and 100.
+
+**What ran.** Dhruv approved exactly one run on 2026-12-21 ("Run h=5 and h=22"), relayed by the
+master session. It ran once, on `d08621c` with a clean tree, in the `ws-c-mfiv` worktree's own store,
+with reads stopping at `dev_end`:
+
+- `uv run --locked --offline python -m volab.compare run --cohort b1-mfiv --horizon 5 --horizon 22`
+  (96 trials, 12 comparisons, exit 0, 937 s by the run's own clock, stamped 2026-12-23T04:30:19Z)
+
+`--offline` only stops uv from downloading anything; the environment came from the lock file. h=66
+was left out because R251 found about 17 effective observations there, and the 90% set needs 20.
+
+**Expected in advance.** The note was written at 2026-12-21T04:59:13Z, two days before the run, in
+the session notes folder rather than in git, so its three parts are quoted here exactly:
+
+- Expected sentence: "har_rv_mfiv and har_rv_iv_own are both in the 90% confidence set at h=5 and
+  h=22 for all three symbols, with no measurable difference between them, over 96 trials."
+- What would change a decision: "har_rv_mfiv better than har_rv_iv_own for BOTH QQQ and IWM at h=5,
+  under BOTH losses, with both DM columns below 0.05."
+- Noise floor: "12 cells (3 symbols x 2 horizons x 2 losses), so 24 p-values for this one pair. One
+  below 0.05 is expected by chance."
+
+**Against that note.** The decision rule is not met: QQQ h=5 QLIKE even leans the other way. The
+expected sentence holds in 9 of the 12 cells and fails in three, all SPY: h=5 QLIKE, h=5 MSE and h=22
+QLIKE. The note's reasoning was wrong about where a difference would appear. It called SPY at h=5
+"the same case" as h=22 and named QQQ and IWM at h=5 as the best chance. The data gave the opposite.
+Six of the 24 p-values for the pair are below 0.05, in three cells, against about one expected by
+chance: two cells favour MFIV (SPY h=5, both losses), one favours the own index (SPY h=22 QLIKE).
+The bug trigger in the note did not fire: `har_rv_mfiv` is never significantly worse than
+`har_levels`.
+
+**The 12 cells.** Mean losses. Differences are the named contestant minus `har_rv_mfiv`, so positive
+favours MFIV. Each DM entry gives the headline and Bartlett p-values; the harness claims a
+difference only where both agree.
+
+| Symbol | h | Loss | `har_levels` | `har_rv_iv_own` | `har_rv_mfiv` | iv_own − mfiv | DM p | levels − mfiv | DM p | 90% set |
+|---|---|---|---|---|---|---|---|---|---|---|
+| SPY | 5 | QLIKE | -6.6342 | -6.7116 | -6.7295 | +0.0179 | 0.003 / 0.005 | +0.0954 | 2.4e-05 / 2.7e-05 | mfiv only of the two; 1 of 8 |
+| SPY | 5 | MSE | 7.695e-07 | 4.055e-07 | 3.903e-07 | +1.52e-08 | 0.036 / 0.027 | +3.79e-07 | 0.131 / 0.235 | mfiv only of the two; 6 of 8 |
+| QQQ | 5 | QLIKE | -6.0587 | -6.0582 | -6.0324 | -0.0258 | 0.591 / 0.595 | -0.0263 | 0.623 / 0.606 | both; 6 of 8 |
+| QQQ | 5 | MSE | 1.394e-06 | 8.929e-07 | 7.527e-07 | +1.40e-07 | 0.088 / 0.087 | +6.41e-07 | 0.174 / 0.225 | both; 7 of 8 |
+| IWM | 5 | QLIKE | -5.8666 | -5.9069 | -5.9231 | +0.0162 | 0.435 / 0.420 | +0.0565 | 0.016 / 0.018 | both; 7 of 8 |
+| IWM | 5 | MSE | 9.546e-07 | 7.311e-07 | 6.920e-07 | +3.91e-08 | 0.397 / 0.334 | +2.63e-07 | 0.014 / 0.069 | both; 7 of 8 |
+| SPY | 22 | QLIKE | -5.0094 | -5.0347 | -5.0263 | -0.0084 | 0.016 / 0.004 | +0.0169 | 0.194 / 0.156 | both; 5 of 8 |
+| SPY | 22 | MSE | 8.870e-06 | 8.081e-06 | 8.149e-06 | -6.87e-08 | 0.169 / 0.158 | +7.20e-07 | 0.348 / 0.293 | both; 8 of 8 |
+| QQQ | 22 | QLIKE | -4.4798 | -4.5026 | -4.5045 | +0.0019 | 0.829 / 0.796 | +0.0247 | 0.041 / 0.037 | both; 6 of 8 |
+| QQQ | 22 | MSE | 1.537e-05 | 1.338e-05 | 1.317e-05 | +2.16e-07 | 0.705 / 0.631 | +2.20e-06 | 0.078 / 0.046 | both; 5 of 8 |
+| IWM | 22 | QLIKE | -4.3747 | -4.3852 | -4.3841 | -0.0011 | 0.708 / 0.666 | +0.0094 | 0.371 / 0.313 | both; 5 of 8 |
+| IWM | 22 | MSE | 8.019e-06 | 7.794e-06 | 7.939e-06 | -1.46e-07 | 0.242 / 0.464 | +7.94e-08 | 0.881 / 0.892 | both; 6 of 8 |
+
+**Confidence sets and SPA.** SPA tests whether any of the seven alternatives beats `har_levels`,
+allowing for there being seven. Its consistent p-value does not reject `har_levels` in any cell,
+from 0.094 to 0.774. In SPY h=5 QLIKE the two methods disagree: the 90% set holds `har_rv_mfiv`
+alone and excludes `har_levels` (p = 0.0003), but SPA's consistent p is 0.536 while its lower
+bound is 0.0. The harness states both; this record does not choose between them.
+
+| Symbol | h | Loss | 90% set | SPA vs `har_levels`, lower / consistent / upper | block |
+|---|---|---|---|---|---|
+| SPY | 5 | QLIKE | mfiv | 0.0 / 0.536 / 0.5362 | 21 |
+| SPY | 5 | MSE | levels, semilog, garch, gjr, mz, mfiv | 0.0992 / 0.4466 / 0.4561 | 7 |
+| QQQ | 5 | QLIKE | levels, semilog, garch, gjr, iv_own, mfiv | 0.2626 / 0.403 / 0.7628 | 21 |
+| QQQ | 5 | MSE | levels, semilog, garch, gjr, mz, iv_own, mfiv | 0.0935 / 0.4445 / 0.4616 | 6 |
+| IWM | 5 | QLIKE | levels, semilog, rw, garch, mz, iv_own, mfiv | 0.0414 / 0.5793 / 0.5793 | 5 |
+| IWM | 5 | MSE | levels, semilog, garch, gjr, mz, iv_own, mfiv | 0.0511 / 0.0944 / 0.2134 | 6 |
+| SPY | 22 | QLIKE | rw, garch, gjr, iv_own, mfiv | 0.0498 / 0.5663 / 0.6538 | 19 |
+| SPY | 22 | MSE | levels, semilog, rw, garch, gjr, mz, iv_own, mfiv | 0.2027 / 0.5612 / 0.852 | 11 |
+| QQQ | 22 | QLIKE | levels, semilog, garch, gjr, iv_own, mfiv | 0.1086 / 0.1086 / 0.6581 | 19 |
+| QQQ | 22 | MSE | levels, semilog, garch, iv_own, mfiv | 0.0739 / 0.3901 / 0.7564 | 11 |
+| IWM | 22 | QLIKE | levels, semilog, rw, iv_own, mfiv | 0.2022 / 0.6862 / 0.8419 | 11 |
+| IWM | 22 | MSE | levels, semilog, garch, mz, iv_own, mfiv | 0.6074 / 0.7744 / 0.9533 | 11 |
+
+**Checks** (skill `forecast-number-check`):
+
+1. *Did it forecast?* Every new line has `git_dirty: false` and one sha. At h=5, 250 origins were
+   requested and 249 scored. 2025-12-17 was skipped for every contestant because MFIV is null there,
+   as the note expected. At h=22, all 247 were scored. QLIKE dropped one origin for SPY at each
+   horizon. Nothing was refused.
+2. *Split by year:* **not checked.** The ledgers hold means, not per-origin losses, and computing
+   them would be another run.
+3. *A leak or a proxy?* Truncation equivalence held at every origin (250 of 250 at h=5, 247 of 247
+   at h=22, per symbol). This also shows the stored features match `d08621c`. #46 added the MFIV
+   series to the truncation sweeps. *Calibration?* In SPY h=5 QLIKE the recalibrated `har_levels_mz`
+   is outside the 90% set (p = 0.0002), so recalibration does not close that gap. *A loss that
+   favours one bias?* At SPY h=22 the two losses disagree in significance: only QLIKE finds a
+   difference. At QQQ h=5 they point in opposite directions, and neither is significant.
+4. *Bigger than the noise?* See the sets above. At h=5 the Politis-White block for SPY QLIKE is 21
+   while DM's Bartlett lag is 4. A block that long means the loss differences are persistent, so the
+   SPY h=5 DM p-values may be optimistic.
+5. *Reproduce?* The 42 lines of the seven contestants shared with `matched-iv` at h=22 equal its
+   recorded lines exactly, GARCH included, with 0 relative difference. That is closer than R251's
+   6e-06. Nothing was rerun.
+6. *Trials:* 750 lines on `data/trials.jsonl` after this run.
+
+**What would turn the SPY direction into a result:** a new pre-registration, on data not yet looked
+at. That is Dhruv's decision, and nothing here starts it.
