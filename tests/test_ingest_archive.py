@@ -241,6 +241,84 @@ def test_fetch_source_refuses_to_archive_an_unparseable_body(synthetic_store) ->
     assert list(root.rglob("*.gz")) == [], "nothing may be archived when parsing failed"
 
 
+_BAR = '{"date":"06/16/2023","close":"%s","volume":"1","open":"1","high":"1","low":"1"}'
+_EMPTY_OR_UNREADABLE = [
+    pytest.param("fred", "BAA10Y", b"observation_date,BAA10Y\n", id="fred-header-only"),
+    pytest.param(
+        "fred", "BAA10Y", b"observation_date,BAA10Y\n2023-06-15,nan\n", id="fred-nan-value"
+    ),
+    pytest.param("cboe_vix", "VIX", b"DATE,OPEN,HIGH,LOW,CLOSE\r\n", id="cboe-header-only"),
+    pytest.param("nasdaq_bars", "SPY", b"{}", id="nasdaq-empty-object"),
+    pytest.param(
+        "nasdaq_bars",
+        "SPY",
+        b'{"data":null,"message":null,"status":{"rCode":200}}',
+        id="nasdaq-null-data",
+    ),
+    pytest.param(
+        "nasdaq_bars",
+        "SPY",
+        ('{"data":{"tradesTable":{"rows":[%s]}},"status":{"rCode":200}}' % (_BAR % "N/A")).encode(),
+        id="nasdaq-close-not-a-number",
+    ),
+]
+
+
+@pytest.mark.parametrize(("source", "symbol", "body"), _EMPTY_OR_UNREADABLE)
+def test_fetch_source_refuses_an_empty_or_non_numeric_response(
+    synthetic_store, source: str, symbol: str, body: bytes
+) -> None:
+    """A body that parses but carries no rows, or a close/value that is not a finite number.
+
+    Archived, it would be permanent: an empty one takes a monthly source's slot so the real data
+    is never fetched that month, and a non-numeric close makes curation raise on every rebuild.
+    """
+    with pytest.raises(ParseRefused):
+        fetch_source(
+            source,
+            symbol,
+            transport=lambda url: body,
+            fetched_at=JAN,
+            settings=synthetic_store.settings,
+        )
+
+    root = synthetic_store.settings.storage_root / "vendor_payloads"
+    assert list(root.rglob("*.gz")) == [], "nothing may be archived when the body was refused"
+
+
+def test_a_refused_fetch_leaves_the_month_slot_free(synthetic_store) -> None:
+    with pytest.raises(ParseRefused):
+        fetch_source(
+            "fred",
+            "BAA10Y",
+            transport=lambda url: b"observation_date,BAA10Y\n",
+            fetched_at=JAN,
+            settings=synthetic_store.settings,
+        )
+
+    path = fetch_source(
+        "fred",
+        "BAA10Y",
+        transport=fixture_transport("fred_baa10y.csv"),
+        fetched_at=JAN_LATER,
+        settings=synthetic_store.settings,
+    )
+    assert path is not None
+
+
+def test_fetch_source_still_archives_an_empty_dividends_body(synthetic_store) -> None:
+    """Nasdaq's dividends endpoint returns no rows for SPY and IWM: normal, not an error."""
+    path = fetch_source(
+        "nasdaq_dividends",
+        "SPY",
+        transport=fixture_transport("nasdaq_dividends_empty.json"),
+        fetched_at=JAN,
+        settings=synthetic_store.settings,
+    )
+
+    assert path is not None
+
+
 def test_fetch_source_skips_a_taken_month_without_fetching(synthetic_store) -> None:
     _seed(synthetic_store, "cboe_vix.csv", source="cboe_vix", symbol="VIX", at=JAN)
 
