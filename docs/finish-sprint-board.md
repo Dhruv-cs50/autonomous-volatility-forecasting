@@ -52,8 +52,19 @@ Design: `docs/superpowers/specs/2026-12-15-option-implied-variance-b1-design.md`
 | F4-03 | Plan task 3: derive, keep out of git, ingest (with `DTB3`) | implementer | F4-02 | done (6a7a37c) |
 | F4-04 | Plan task 4: feature columns and `har_rv_mfiv` | implementer | F4-03 | done (98429b1, fb0d266) |
 | F4-05 | Plan task 5: real data, byte identity, records, stop | implementer | F4-04 | done, stopped before any counted run (R272); merged in #46 |
-| F4-06 | Replace the two b1 cohorts with one that has no duplicate contestants (R273), in its own PR | WS-C | #46 merged | in progress on `agent/b1-cohort-fix`; merge when green approved 2026-12-21 |
-| F4-07 | Score `b1-mfiv` once at h=5 and h=22: 96 trials, 12 comparisons. Approved by Dhruv 2026-12-21 | WS-C | F4-06 merged | todo |
+| F4-06 | Replace the two b1 cohorts with one that has no duplicate contestants (R273), in its own PR | WS-C | #46 merged | done; merged in #47 (`d08621c`) |
+| F4-07 | Score `b1-mfiv` once at h=5 and h=22: 96 trials, 12 comparisons. Approved by Dhruv 2026-12-21 | WS-C | F4-06 merged | done; merged in #48 (`bbf603f`). R274: the pre-registered rule (MFIV beats own-index IV for QQQ and IWM at h=5 under both losses) is not met; 9 of 12 cells as expected; SPY a direction only |
+
+## Sprint F5: audit fixes 1–4 (whole-repo audit of `bbf603f`, 2026-12-23)
+
+Branch `agent/audit-fixes`, worktree `vol-lab-phase5/.claude/worktrees/audit-fixes`. Approved by Dhruv 2026-12-23 ("Fix 1-4 first"). File sets are disjoint; each implementer commits with a pathspec.
+
+| id | story | role | depends on | acceptance | state |
+|---|---|---|---|---|---|
+| F5-01 | Lift the post-reveal seal pins in curate, features and the daily forecast so live forecasts run; research pins stay at `dev_end`. Dhruv chose "lift the caps" 2026-12-23 | architect, then implementer | design | sealed-world tests unchanged; a revealed-world test forecasts a live date | design in progress |
+| F5-02 | One shared JSONL reader: a torn ledger line is skipped and counted, never fatal, in counts and the leaderboard | implementer | none | torn-line tests for trials and comparisons; leaderboard shows the skip count | in progress |
+| F5-03 | Refuse empty or non-finite vendor responses before they are archived | implementer | none | refusal tests; zero false refusals over every committed payload | in progress |
+| F5-04 | MFIV K0 from strikes with both quotes; test the K0 correction term | implementer | none | one-sided-K0 and off-strike-forward tests; mutant check | in progress |
 
 ## Sprint F3: drafts for the user
 
@@ -80,5 +91,5 @@ R240-R249, WS-A R250-R259, WS-B R260-R269, WS-C R270-R279.
 | master | F1-05d, then the `agent/finish` PR | `vol-lab-phase5`, `agent/finish` | this board, `tests/test_no_date_literals.py`, `tests/test_scoring_accounting.py`, `tools/score_leak_plants.py`, `docs/leak-*.md`, `docs/superpowers/phase5-decisions.md` (R240-R249) | none | done; #41 merged (`4351a0a`) |
 | WS-A | F2: build A (matched IV), merge `origin/main` first, PR not merged | `vol-lab-matched-iv`, `agent/matched-iv` | the A plan's files | none | done; #43 merged (`6937ea9`), then #45 (`1066407`) |
 | WS-B | F3-02 paper draft and F3-03 softened LinkedIn draft | new worktree from `agent/finish` | `docs/paper.md`, `docs/paper/`, `../linkedin-posts-softened.md` (outside git) | none | done; #42 merged (`b077e6e`) |
-| WS-C | F4: B1-1 up to its stops, B1-2 meanwhile; B1-3 onward only after A merges | `vol-lab-phase5/.claude/worktrees/ws-c-mfiv`, `agent/ws-c-mfiv` | the B1 plan's files | F2 merged, for B1-3 onward | #46 merged (`2fbec38`); F4-06 and F4-07 remain |
+| WS-C | F4: B1-1 up to its stops, B1-2 meanwhile; B1-3 onward only after A merges | `vol-lab-phase5/.claude/worktrees/ws-c-mfiv`, `agent/ws-c-mfiv` | the B1 plan's files | F2 merged, for B1-3 onward | done; #46 (`2fbec38`), #47 (`d08621c`), #48 (`bbf603f`) merged |
 | WS-D | Read mixed-schema scopes by name in the store; refuse nulls in required columns (R241) | `vol-lab-store-fix`, `agent/store-union-by-name` | `src/volab/store.py` and its tests | none | done; #44 merged (`ff33ca1`) |
