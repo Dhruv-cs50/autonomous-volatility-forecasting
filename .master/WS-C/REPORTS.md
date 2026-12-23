@@ -120,3 +120,11 @@ Done: b1-mfiv is one cohort of eight contestants at h = 5, 22 and 66; b1-mfiv-h6
 Evidence: neither b1 name nor har_rv_mfiv is on any ledger, on 72 refs and in every worktree. The new test failed first on the har_rv_iv / har_rv_iv_own pair for all three symbols, and finds the R251 pairs in matched-iv. 425 targeted tests passed; ruff and mypy clean. Whole suite not run.
 Possible run: 96 trials, 12 comparisons, not approved and not run. Command, history check and expectation are in the notes folder, ws-c-b1-mfiv-pre-run-expectation.md.
 Next: open the PR when the master says #46 has merged.
+
+---
+REPORT WS-C | DONE | record b1-mfiv (R274; the PR link is in the message to the master)
+Done: the one approved run, once, on d08621c with a clean tree: 96 trials, 12 comparisons, exit 0. Ledgers 750 and 100, every new line git_dirty false.
+Verdict: the decision rule written before the run is not met. QQQ and IWM: no measurable difference between har_rv_mfiv and har_rv_iv_own at h=5 or h=22. SPY differs both ways: MFIV better at h=5 under both losses (alone in the 90% set under QLIKE), the own index better at h=22 under QLIKE. One symbol is a direction, not a result.
+Evidence: truncation equivalence at every origin; the 42 shared h=22 lines equal matched-iv exactly, GARCH included; 1034 ledger-reading tests passed; ruff and mypy clean; ledger_counts.py prints "all stated figures hold".
+Limits: split by year not checked; SPA never rejects har_levels while the MCS does in SPY h=5 QLIKE, not explained; long bootstrap block at SPY h=5 QLIKE (21 against a Bartlett lag of 4).
+Next: idle. Merging is the master's step; a pre-registered follow-up on SPY is Dhruv's decision.

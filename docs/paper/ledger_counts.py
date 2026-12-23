@@ -58,9 +58,9 @@ for c in comparisons:
         print(f"  {c['symbol']}: {len(c['mcs']['sizes']['0.1']['members'])} of {len(c['contestants'])}, origins {c['origins']}")
 
 # The figures docs/paper.md states. If one fails, the paper is stale, not the ledger wrong.
-assert len(trials) == 654 and dirty == 150
-assert len(before) == 414 and len(holdout_run) == 150 and len(after) == 90
+assert len(trials) == 750 and dirty == 150
+assert len(before) == 414 and len(holdout_run) == 150 and len(after) == 186
 assert len(agent) == 48 and len(cohorts) == 12 and len(sprints) == 4
-assert len(comparisons) == 88 and len(agent_comparisons) == 24
+assert len(comparisons) == 100 and len(agent_comparisons) == 24
 assert len(access) == 81 and looks == 39
 print("\nall stated figures hold")
