@@ -7,13 +7,13 @@ definition. The hash is there *as well as* the sha so that a dirty tree is still
 sha alone names a commit whose contents are not what ran.
 
 **No count from this file is a reported number.** It is gitignored (``data/**`` already is, and no
-exception was added for it), and it has to be: until the reveal, the champion on these lines is a
-*pseudo*-champion -- the current dev winner, labelled ``kind="pseudo"`` rather than the registered
-one (R158 Q2) -- and a tracked file would put unregistered numbers into git. The reported counts
-remain the trial and comparison ledgers, and **this module writes nothing else**: not those two,
-and not the evaluators' decision sink. Three tests pin that: no code string names one of the
-three files, a write creates no file but this one, and a run with the ledger writer replaced by a
-tripwire leaves every ledger byte-identical.
+exception was added for it), and it has to be: the champion on these lines is a *pseudo*-champion
+-- the latest ledger run's winner, labelled ``kind="pseudo"`` rather than the registered one (R158
+Q2), before the reveal and after it -- and a tracked file would put unregistered numbers into git.
+The reported counts remain the trial and comparison ledgers, and **this module writes nothing
+else**: not those two, and not the evaluators' decision sink. Three tests pin that: no code
+string names one of the three files, a write creates no file but this one, and a run with the
+ledger writer replaced by a tripwire leaves every ledger byte-identical.
 
 **One line per day per configuration is enforced here, not hoped for.** A configuration is
 ``(as_of, symbol, horizon)``. ``append_forecasts`` refuses a batch that repeats a key, or that

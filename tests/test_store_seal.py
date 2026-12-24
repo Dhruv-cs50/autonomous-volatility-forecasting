@@ -220,7 +220,7 @@ def test_only_the_three_daily_stages_name_read_limit() -> None:
             if named:
                 relative = path.relative_to(_SRC.parent).with_suffix("")
                 callers.add(".".join(relative.parts))
-    assert callers <= _READ_LIMIT_CALLERS, sorted(callers - _READ_LIMIT_CALLERS)
+    assert callers == _READ_LIMIT_CALLERS, sorted(callers ^ _READ_LIMIT_CALLERS)
 
 
 # ---- W3, W19, W20, W21: through load_panel ---------------------------------------------------

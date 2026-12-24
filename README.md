@@ -239,8 +239,8 @@ uv run --locked python -m volab.leaderboard      # rank what the two ledgers alr
 ```
 
 The pipeline order is the order above: `compare` reads what `walkforward` wrote, and
-`leaderboard` computes nothing of its own. Everything stops at `dev_end`; none of these commands
-takes an `--end`, and the walk-forward refuses a `--to` past the boundary loudly rather than
+`leaderboard` computes nothing of its own. As shown, with no `--as-of`, everything stops at
+`dev_end`; none of these commands takes an `--end`, and the walk-forward refuses a `--to` past the boundary loudly rather than
 clamping it silently.
 
 Gates, all of which CI enforces:
