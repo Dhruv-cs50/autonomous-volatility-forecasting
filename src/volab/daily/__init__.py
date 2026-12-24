@@ -35,7 +35,8 @@ rather than listing it (R151) and asserts no planned stage names one.
 
 **A plan's stages are the ones that will be run, dated -- and the run adds the instant.**
 ``LIVE_STAGES`` is the undated template; ``plan_for`` appends ``--as-of DATE`` to each stage
-declared ``needs_as_of`` (today the forecast stage), reading ``LIVE_STAGES`` when it is called.
+declared ``needs_as_of`` (today ingest, features and forecast), reading ``LIVE_STAGES`` when it
+is called.
 The date reaches the stage as an argument, because a stage that had to find out would have to
 reach a clock. A stage declared ``needs_at`` is also given the run's instant, but not by the plan:
 the plan is a function of a date and holds no instant (printing it must not ask the clock), so the
@@ -130,8 +131,9 @@ class Plan:
 # This is the **template**: no stage here knows a date or an instant. ``plan_for`` dates the ones
 # that need it, at call time; ``with_instant`` stamps the ones that need the run's instant.
 LIVE_STAGES: tuple[Stage, ...] = (
-    Stage(name="ingest", module="volab.ingest", argv=("backfill",)),
-    Stage(name="features", module="volab.features", argv=("build",)),
+    # Dated (R242): each bounds its reads to ``min(--as-of, store.read_limit(splits))``.
+    Stage(name="ingest", module="volab.ingest", argv=("backfill",), needs_as_of=True),
+    Stage(name="features", module="volab.features", argv=("build",), needs_as_of=True),
     Stage(name="leaderboard", module="volab.leaderboard", argv=()),
     Stage(
         name="forecast",
