@@ -832,8 +832,17 @@ def test_a_stage_that_does_not_need_the_date_is_not_handed_one() -> None:
     template = {stage.name: stage for stage in LIVE_STAGES}
 
     for stage in plan.stages:
-        if stage.name != "forecast":
+        if not template[stage.name].needs_as_of:
             assert stage.argv == template[stage.name].argv
+
+
+def test_ingest_and_features_are_dated_so_their_reads_can_reach_the_day() -> None:
+    """R242: both bound their reads to ``min(--as-of, read_limit)``, so both need the date."""
+    stages = {stage.name: stage for stage in plan_for(load_settings(), _SESSION).stages}
+
+    assert stages["ingest"].argv == ("backfill", "--as-of", "2025-12-15")
+    assert stages["features"].argv == ("build", "--as-of", "2025-12-15")
+    assert stages["leaderboard"].argv == ()
 
 
 def test_live_stages_stays_the_undated_template_and_names_match_the_plan() -> None:
@@ -848,7 +857,7 @@ def test_a_planned_stage_has_its_date_exactly_once_so_it_is_not_dated_again() ->
     plan = plan_for(load_settings(), _SESSION)
 
     assert all(not stage.needs_as_of for stage in plan.stages)
-    assert sum(stage.argv.count("--as-of") for stage in plan.stages) == 1
+    assert sum(stage.argv.count("--as-of") for stage in plan.stages) == 3
 
 
 def test_the_plan_dates_whatever_live_stages_is_at_the_time_of_the_call(
@@ -1028,7 +1037,7 @@ def test_main_fits_the_champion_and_writes_one_line_per_configuration(
         assert champion["git_sha"] == "e" * 40
         assert len(str(champion["definition_hash"])) == 64
     assert "wrote 4 forecast line(s)" in out
-    assert "PSEUDO-CHAMPION" in out and "dev-window leaderboard winner" in out
+    assert "PSEUDO-CHAMPION" in out and "winner of the latest ledger run" in out
     assert "NOT the registered champion" in out
     assert out.count("kind=pseudo") == 4, "each configuration's champion is printed as a pseudo one"
     assert "as_of 2023-06-30" in out
@@ -1143,6 +1152,42 @@ def test_the_store_is_read_to_the_earlier_of_the_date_and_dev_end(
     assert reads, "the stage read nothing, so this pins nothing"
     assert {read.end for read in reads} == {expected_end}
     assert all(read.end <= dev_end for read in reads)
+
+
+def test_after_a_committed_reveal_the_store_is_read_to_the_date_and_the_day_is_forecast(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """R242: past ``dev_end``, once revealed, the read reaches ``--as-of`` and each line is written.
+
+    The fake store's ``dev_end`` is moved before the fitted date, so the date is past it; the
+    sealed twin below is the same run without the reveal.
+    """
+    import volab.store as store
+
+    _fit_ledger(tmp_path)
+    reads = _fake_store(monkeypatch, dev_end=dt.date(2023, 3, 31))
+    monkeypatch.setattr(store, "_reveal_committed", lambda splits: True)
+
+    code = forecast.main(_argv(tmp_path, _FITTED))
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert {read.end for read in reads} == {dt.date(2023, 6, 30)}
+    assert [line["as_of"] for line in _read(tmp_path)] == [_FITTED] * len(HORIZONS)
+    assert "the reveal has not happened" not in out
+    assert "NOT the registered champion" in out
+
+
+def test_without_a_committed_reveal_the_same_date_is_read_to_dev_end_and_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fit_ledger(tmp_path)
+    reads = _fake_store(monkeypatch, dev_end=dt.date(2023, 3, 31))
+
+    assert forecast.main(_argv(tmp_path, _FITTED)) == 1
+
+    assert {read.end for read in reads} == {dt.date(2023, 3, 31)}
+    assert not forecast_log_path(tmp_path).exists()
 
 
 def test_the_bound_is_the_configured_dev_end_and_not_a_constant(

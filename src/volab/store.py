@@ -302,6 +302,17 @@ def _read_limit(splits: Splits, *, revealed: bool, unlocked: bool) -> dt.date:
     return splits.dev_end
 
 
+def read_limit(splits: Splits) -> dt.date:
+    """The latest ``as_of`` a keyless read of ``splits`` may see; ``date.max`` once revealed.
+
+    For the daily job's three stages only (``ingest``, ``features``, ``daily.forecast``), which
+    bound their reads to ``min(--as-of, read_limit(splits))``; a caller scan in
+    ``tests/test_store_seal.py`` keeps it so. Research reads stay at ``dev_end`` and never ask.
+    Asked about the caller's splits, as ``load_panel`` asks; it holds no key and lifts nothing.
+    """
+    return _read_limit(splits, revealed=_reveal_committed(splits), unlocked=False)
+
+
 def _is_iso_date(value: object, expected: dt.date) -> bool:
     # Compared as strings: ``date.fromisoformat`` accepts ``20251231``, which is not what a
     # record that pins a date is allowed to say.

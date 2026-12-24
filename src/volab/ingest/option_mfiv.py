@@ -11,6 +11,7 @@ Rules a reader would otherwise have to reverse-engineer:
 - A quote is dropped before anything else if its bid or ask is missing, its ask is not positive,
   or it is crossed (bid > ask). Strike spacing ``ΔK`` is then taken over the strikes that survive
   the walk, so a dropped quote gives exactly the result of deleting it.
+- A K0 with only one valid side gets the other from parity, ``C - P = e^(-rτ)(F - K0)``.
 - A zero bid stays in the walk: one is skipped, two in a row end it.
 - Too few usable strikes, no forward, no bracketing pair of expiries, or a non-positive variance
   all give ``None``. A later expiry is never used in place of a missing one, and nothing is filled.
@@ -105,9 +106,12 @@ def _strikes_used(
     c, p = _valid(calls), _valid(puts)
     below = _walk(p, sorted((k for k in p.index if k < k0), reverse=True))
     above = _walk(c, sorted(k for k in c.index if k > k0))
-    at_k0 = [float(q["mid"].to_dict()[k0]) for q in (p, c) if k0 in q.index]
-    centre = [(k0, sum(at_k0) / len(at_k0))] if at_k0 else []
-    return forward, k0, sorted([*below, *centre, *above])
+    p_mid, c_mid = p["mid"].to_dict(), c["mid"].to_dict()
+    gap = math.exp(-rate * tau) * (forward - k0)  # C - P at K0, by parity
+    put = float(p_mid[k0]) if k0 in p_mid else float(c_mid[k0]) - gap
+    call = float(c_mid[k0]) if k0 in c_mid else put + gap
+    centre = (k0, (put + call) / 2)
+    return forward, k0, sorted([*below, centre, *above])
 
 
 def usable_strikes(chain_one_expiry: pd.DataFrame, tau: float, rate: float) -> int:

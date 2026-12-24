@@ -4,10 +4,11 @@ Four verbs, deliberately separable. ``fetch`` touches the network and the archiv
 else; ``build-raw`` replays the archive into raw Parquet with no network at all; ``curate`` types
 raw into the panel. ``backfill`` runs the three in order.
 
-**There is no unlock flag and no way to ask for an ``end`` past ``dev_end``.** Ingestion writes
-past the boundary -- it must, or the holdout could never be scored later -- but every read, and
-therefore every curated row, stops at ``settings.splits.dev_end``. Phase 6 unlocks once, with
-both keys and an audit line, to derive the holdout's curated rows from raw.
+**There is no unlock flag and no ``--end``.** Ingestion writes past the boundary -- it must, or
+the holdout could never be scored later -- but every read, and therefore every curated row, stops
+at ``settings.splits.dev_end`` unless ``--as-of`` is given. With ``--as-of DATE`` (the daily
+plan passes it) curation reads to ``min(DATE, store.read_limit(splits))``: still ``dev_end``
+before the reveal is committed, and the date itself after it (R242).
 
 Nor can the boundary itself be moved *later* by the environment: ``VOLAB_SPLITS_DEV_END`` may
 only move it *earlier*, and ``load_settings`` refuses a value past the literal in
@@ -17,6 +18,7 @@ only move it *earlier*, and ``load_settings`` refuses a value past the literal i
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import functools
 import sys
 from collections.abc import Sequence
@@ -26,6 +28,7 @@ from volab.errors import DatasetNotFound, VolabError
 from volab.features.build import MFIV_SERIES, RATE_SERIES
 from volab.ingest import DERIVED_SOURCES, SOURCES, build_raw, fetch_source
 from volab.ingest.curate import curate_bars, curate_fred, curate_vix
+from volab.store import read_limit
 
 # Which source serves each exogenous series. The fetch plan is ``settings.exogenous`` split by
 # this map rather than a second copy of the list: a hand-kept copy was pinned to nothing, so a
@@ -163,13 +166,7 @@ def _build_raw(settings: Settings, only: str | None) -> int:
 CURATED_WITH: dict[str, str] = {"nasdaq_dividends": "nasdaq_bars"}
 
 
-def _curate(settings: Settings, only: str | None) -> int:
-    # HR-7 triage: a SEAL pin. Curating is the step that turns raw into the panel every later
-    # read sees, so this pin is what would keep post-``dev_end`` bars out of the curated tier
-    # for good once the reveal is committed; it should lift with the reveal, as ``load_panel``
-    # already does for the reads below it. Left at ``dev_end`` for now (no behaviour change in
-    # HR-7): lifting it is a separate story, and until the reveal it is correct.
-    end = settings.splits.dev_end
+def _curate(settings: Settings, only: str | None, end: dt.date) -> int:
     total = 0
     jobs: list[tuple[str, str, object]] = []
     elsewhere: list[str] = []
@@ -215,10 +212,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         "command", choices=("fetch", "build-raw", "curate", "backfill"), help="what to run"
     )
     parser.add_argument("--source", default=None, help=f"limit to one source: {', '.join(SOURCES)}")
+    parser.add_argument(
+        "--as-of",
+        dest="as_of",
+        type=dt.date.fromisoformat,
+        default=None,
+        help="curate to min(this date, store.read_limit): dev_end until the reveal is committed",
+    )
     arguments = parser.parse_args(argv)
     settings = load_settings()
     print(f"storage root {settings.storage_root}")
-    print(f"reads stop at dev_end {settings.splits.dev_end}")
+    # R242: the daily job's seal pin. Without --as-of, dev_end as always; with it, the reveal lifts.
+    dev_end = settings.splits.dev_end
+    end = dev_end if arguments.as_of is None else min(arguments.as_of, read_limit(settings.splits))
+    if end == dev_end:
+        print(f"reads stop at dev_end {dev_end}")
+    else:
+        print(f"reads stop at {end}, the earlier of --as-of {arguments.as_of} and read_limit")
 
     if arguments.command == "fetch":
         return 1 if _fetch(settings, arguments.source) else 0
@@ -226,12 +236,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         _build_raw(settings, arguments.source)
         return 0
     if arguments.command == "curate":
-        _curate(settings, arguments.source)
+        _curate(settings, arguments.source, end)
         return 0
 
     failures = _fetch(settings, arguments.source)
     _build_raw(settings, arguments.source)
-    _curate(settings, arguments.source)
+    _curate(settings, arguments.source, end)
     return 1 if failures else 0
 
 

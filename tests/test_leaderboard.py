@@ -39,7 +39,9 @@ import volab.leaderboard.__main__ as cli
 from volab.compare import analyse
 from volab.compare.series import loss_series
 from volab.compare.sink import JsonlSink
+from volab.counts import count_all
 from volab.errors import VolabError
+from volab.jsonl import append_text
 from volab.walkforward import (
     BASELINE_COHORT_NAME,
     LOSSES,
@@ -905,30 +907,81 @@ def test_a_comparison_with_no_trials_is_reported_and_exits_non_zero(tmp_path, ca
     assert "ORPHANED COMPARISON" in capsys.readouterr().out
 
 
-def test_a_malformed_trial_line_raises_rather_than_being_skipped(tmp_path) -> None:
-    """Skipping it would undercount the headline."""
-    _run(tmp_path, comparisons=False)
-    with (tmp_path / TRIAL_LEDGER).open("a", encoding="utf-8") as handle:
-        handle.write("{not json\n")
-    with pytest.raises(leaderboard.LeaderboardError, match=r"trials\.jsonl line 9"):
-        leaderboard.render(tmp_path)
-    assert issubclass(leaderboard.LeaderboardError, VolabError)
+_TORN = '{"at": "2026-10-27T09:30:00+00:00", "git_sha": "abc'
 
 
-def test_the_cli_reports_a_malformed_line_and_exits_1_without_a_traceback(tmp_path, capsys) -> None:
-    """``render`` still *raises* -- refuse, never skip -- and the CLI turns that into a report.
+def _trial_row(model: str) -> dict[str, object]:
+    return {
+        "at": AT.isoformat(),
+        "git_sha": "abcdef0123456789",
+        "git_dirty": False,
+        "cohort": "unit",
+        "model": model,
+        "symbol": "SPY",
+        "horizon": 22,
+        "loss": "qlike",
+        "origins": 4,
+        "value": 0.25,
+    }
+
+
+def test_a_torn_trial_line_is_skipped_counted_and_reported(tmp_path) -> None:
+    """Audit finding 2: one half-written line must not stop every later leaderboard run.
+
+    The fragment is skipped by the shared reader; the headline, the breakdown and ``count_all``
+    all count the two records written after it, and the skip is printed, not silent.
+    """
+    path = tmp_path / TRIAL_LEDGER
+    path.parent.mkdir(parents=True)
+    path.write_text(_TORN, encoding="utf-8")
+    for model in ("har_levels", "random_walk"):
+        append_text(path, json.dumps(_trial_row(model)) + "\n")
+
+    assert count_all(tmp_path).trials == 2
+    trials, _legacy = leaderboard.read_trials(tmp_path)
+    assert [t.model for t in trials] == ["har_levels", "random_walk"]
+    text = _text(tmp_path)
+    assert "HEADLINE: 2 trial(s)" in text
+    assert f"1 unparseable line(s) skipped in {TRIAL_LEDGER.as_posix()}" in text
+
+
+def test_a_torn_comparison_line_is_skipped_counted_and_reported(tmp_path) -> None:
+    path = tmp_path / sink.COMPARISON_LEDGER
+    path.parent.mkdir(parents=True)
+    path.write_text(_TORN, encoding="utf-8")
+    _run(tmp_path)  # appends through the real sink, so ``append_text``'s separator is exercised
+
+    assert len(leaderboard.read_comparisons(tmp_path)) == len(LOSSES) == 2
+    lines, consistent = leaderboard.render(tmp_path)
+    text = "\n".join(lines)
+    assert consistent
+    assert f"1 unparseable line(s) skipped in {sink.COMPARISON_LEDGER.as_posix()}" in text
+    assert "comparisons.jsonl: 2 comparison record(s)" in text
+    assert f"skipped in {TRIAL_LEDGER.as_posix()}" not in text
+
+
+def test_a_healthy_ledger_prints_no_skip_line(tmp_path) -> None:
+    _run(tmp_path)
+    assert "unparseable" not in _text(tmp_path)
+
+
+def test_the_cli_reports_an_unreadable_line_and_exits_1_without_a_traceback(
+    tmp_path, capsys
+) -> None:
+    """A line that *is* a JSON object but lacks a field still refuses, and the CLI reports it.
 
     A traceback is the wrong output for a data problem: ``compare``'s own CLI prints the message
     and returns 1, and an operator reading a stack trace cannot tell a corrupt ledger from a bug
-    in the reader. The refusal semantics are unchanged; only the presentation is.
+    in the reader.
     """
     _run(tmp_path, comparisons=False)
     with (tmp_path / TRIAL_LEDGER).open("a", encoding="utf-8") as handle:
-        handle.write("{not json\n")
+        handle.write('{"model": "m"}\n')
     assert cli.main(["--root", str(tmp_path)]) == 1
     printed = capsys.readouterr().out
     assert "trials.jsonl line 9" in printed
     assert "Traceback" not in printed
+    assert issubclass(leaderboard.LeaderboardError, VolabError)
 
 
 def test_a_trial_line_missing_a_field_names_the_field(tmp_path) -> None:
@@ -1012,11 +1065,21 @@ def test_no_leaderboard_module_can_write_a_path() -> None:
     for module in modules:
         found = _writes(module.read_text(encoding="utf-8"))
         assert not found, f"{module.name} can write ({found}): only the sink may"
-    assert ".read_text" in {
-        f".{n.attr}"
-        for n in ast.walk(ast.parse((SRC / "__init__.py").read_text(encoding="utf-8")))
-        if isinstance(n, ast.Attribute)
-    }, "the scan is blind: the module no longer reads the way this test expects"
+    # The leaderboard reads through ``volab.jsonl.read_records`` (audit finding 2), which shares a
+    # module with the append: so that one function is scanned, and must be where the read is.
+    init = ast.parse((SRC / "__init__.py").read_text(encoding="utf-8"))
+    assert "read_records" in {n.id for n in ast.walk(init) if isinstance(n, ast.Name)}, (
+        "the scan is blind: the module no longer reads the way this test expects"
+    )
+    jsonl = REPO / "src" / "volab" / "jsonl.py"
+    (reader,) = [
+        node
+        for node in ast.parse(jsonl.read_text(encoding="utf-8")).body
+        if isinstance(node, ast.FunctionDef) and node.name == "read_records"
+    ]
+    found = _writes(ast.unparse(reader))
+    assert not found, f"volab.jsonl.read_records can write ({found}): only the sink may"
+    assert ".read_text" in {f".{n.attr}" for n in ast.walk(reader) if isinstance(n, ast.Attribute)}
 
 
 @pytest.mark.parametrize(

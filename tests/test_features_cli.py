@@ -204,6 +204,78 @@ def test_nothing_past_dev_end_is_written(store: SyntheticStore) -> None:
     assert not set(FUTURE_SESSIONS) & set(_partition_dates(store, FEATURE_SET, "SPY"))
 
 
+# -- --as-of, the daily job's bound (R242) ----------------------------------------------------
+#
+# The daily features stage runs ``build --as-of DATE``. Before a committed reveal the date changes
+# nothing; once it is committed every read and every row stops at
+# ``min(--as-of, store.read_limit(splits))``, a real date, never ``date.max``.
+
+AS_OF = dt.date(2024, 1, 3)
+THROUGH_AS_OF = [day for day in ALL_SESSIONS if day <= AS_OF]
+
+
+def _reveal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Treat the synthetic store's splits as revealed. Runs after the conftest's sealing stub."""
+    import volab.store as store
+
+    monkeypatch.setattr(store, "_reveal_committed", lambda splits: True)
+
+
+def _recorded_reads(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
+    calls: list[dict[str, object]] = []
+    original = panel_module.load_panel
+
+    def recording(*args: object, **kwargs: object) -> pd.DataFrame:
+        calls.append(dict(kwargs))
+        return original(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(panel_module, "load_panel", recording)
+    return calls
+
+
+def test_after_a_committed_reveal_the_build_reaches_as_of_and_no_further(
+    store: SyntheticStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _reveal(monkeypatch)
+    calls = _recorded_reads(monkeypatch)
+
+    assert cli.main(["build", "--as-of", AS_OF.isoformat()]) == 0
+
+    assert calls, "the CLI never read the store"
+    assert {call["end"] for call in calls} == {AS_OF}
+    assert all(not call.get("allow_holdout") for call in calls)
+    for symbol in UNIVERSE:
+        assert _partition_dates(store, FEATURE_SET, symbol) == THROUGH_AS_OF
+        for horizon in (1, 5, 22):
+            dates = _partition_dates(store, targets_dataset(horizon), symbol)
+            assert max(dates) <= AS_OF, f"{targets_dataset(horizon)}/{symbol} reached {max(dates)}"
+        assert max(_partition_dates(store, targets_dataset(1), symbol)) == AS_OF
+
+
+@pytest.mark.parametrize(
+    ("revealed", "argument"),
+    [(False, ["--as-of", AS_OF.isoformat()]), (True, [])],
+    ids=["sealed-as-of", "revealed-no-as-of"],
+)
+def test_the_build_stops_at_dev_end_unless_revealed_and_dated(
+    revealed: bool,
+    argument: list[str],
+    store: SyntheticStore,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    if revealed:
+        _reveal(monkeypatch)
+    calls = _recorded_reads(monkeypatch)
+
+    assert cli.main(["build", *argument]) == 0
+
+    assert {call["end"] for call in calls} == {DEV_END}
+    assert f"reads stop at dev_end {DEV_END}" in capsys.readouterr().out
+    for symbol in UNIVERSE:
+        assert _partition_dates(store, FEATURE_SET, symbol) == DEV_SESSIONS
+
+
 @pytest.mark.parametrize(
     "argument",
     [
@@ -419,7 +491,7 @@ def test_exogenous_collapses_two_observations_sharing_a_session(synthetic_store,
         settings=synthetic_store.settings,
     )
 
-    frame = cli._exogenous(synthetic_store.settings, "fred_daily", ("BAA10Y",), "value")
+    frame = cli._exogenous(synthetic_store.settings, "fred_daily", ("BAA10Y",), "value", DEV_END)
 
     assert frame is not None
     assert len(frame) == 1, "one row per knowable session"

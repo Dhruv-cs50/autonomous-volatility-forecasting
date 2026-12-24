@@ -152,7 +152,7 @@ def derive_dev_tiers(settings: Settings) -> None:
         curate_vix(name, end=end, settings=settings)
     for name in FRED_NAMES:
         curate_fred(name, end=end, settings=settings)
-    _build(settings)
+    _build(settings, end)
 
 
 def carved_store(root: Path) -> Settings:

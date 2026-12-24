@@ -8,12 +8,21 @@ only operations here are sorting by a stored loss, counting ledger lines, and fo
 ``test_the_leaderboard_imports_no_statistics`` is the structural witness; ``test_a_value_is_
 printed_as_the_ledger_holds_it`` is the behavioural one.
 
-**The headline is every line in the ledger** (R59), and the per-cohort breakdown sits beside it.
-The headline is ``count_trials`` -- the function the writers use -- and the breakdown is checked
-to sum to it, so a cohort added later grows the number and cannot restart it
+**The headline is every record in the ledger** (R59), and the per-cohort breakdown sits beside
+it. The headline is ``volab.counts.count_all(...).trials`` and the breakdown is checked to sum to
+it, so a cohort added later grows the number and cannot restart it
 (``test_adding_a_cohort_cannot_reset_the_headline``). **A line with no ``cohort`` key is
 ``phase2-baseline``** (R86): the 72 lines written before the key existed are that run, and
 ``test_the_committed_ledger_reads_correctly_and_is_not_touched`` reads them.
+
+**A torn line is skipped, counted and printed** (audit finding 2). A non-blank line that is not a
+JSON object is what a killed write leaves, ``volab.jsonl.append_text`` keeps the next record off
+it, and a ledger may not be repaired: raising on it would stop every later leaderboard (and the
+daily champion stage, which reads through :func:`read_trials`) for good. Both ledgers are read with
+``volab.jsonl.read_records``, the reader ``volab.counts`` uses, so the headline and the breakdown
+count the same records, and a line beneath the headline names how many lines were skipped
+(``test_a_torn_trial_line_is_skipped_counted_and_reported``). A line that *is* an object but lacks
+a field still raises.
 
 **One line beneath the headline names the agent ledgers** (R183, R186): the counts of
 ``data/agent_trials.jsonl`` and ``data/agent_comparisons.jsonl``, and the combined trial total
@@ -52,7 +61,6 @@ as the witness against drift.
 
 from __future__ import annotations
 
-import json
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -61,6 +69,7 @@ from typing import Any
 
 from volab.counts import agent_ledgers_line, count_all
 from volab.errors import VolabError
+from volab.jsonl import read_records
 from volab.walkforward import BASELINE_COHORT_NAME, LOSSES, TRIAL_LEDGER
 
 # Repeated from ``volab.compare.sink``, which is not imported (see the module docstring).
@@ -96,12 +105,12 @@ _COMPARISON_FIELDS = (
 
 
 class LeaderboardError(VolabError):
-    """Raised when a ledger line cannot be read as what it should be.
+    """Raised when a ledger record cannot be read as what it should be.
 
-    A line that is skipped is a trial that is not counted, and the headline is the number the
-    write-up reports: so an unreadable line stops the leaderboard instead of shrinking it
-    (``test_a_malformed_trial_line_raises_rather_than_being_skipped``,
-    ``test_a_trial_line_missing_a_field_names_the_field``).
+    A JSON object missing a required field, or naming a loss with no direction, is a record the
+    leaderboard cannot report, so it stops the leaderboard instead of shrinking it
+    (``test_a_trial_line_missing_a_field_names_the_field``). A line that is not a JSON object at
+    all is a torn write, and is skipped and reported instead (see the module docstring).
     """
 
 
@@ -136,33 +145,24 @@ class TrialLine:
         return (self.symbol, self.horizon, self.cohort, self.at, self.sha)
 
 
-def _lines(path: Path) -> list[tuple[int, str]]:
-    if not path.exists():
-        return []
-    text = path.read_text(encoding="utf-8")
-    return [(number, line) for number, line in enumerate(text.splitlines(), 1) if line.strip()]
+def _records(
+    root: Path, path: Path, required: Sequence[str]
+) -> tuple[list[tuple[int, dict[str, Any]]], int]:
+    """The ledger's JSON-object lines, each checked for ``required``, and the skipped-line count."""
+    records, skipped = read_records(root / path)
+    for number, row in records:
+        missing = [key for key in required if key not in row]
+        if missing:
+            raise LeaderboardError(f"{path.as_posix()} line {number} is missing {missing}")
+    return records, skipped
 
 
-def _parse(path: Path, number: int, line: str, required: Sequence[str]) -> dict[str, Any]:
-    try:
-        row = json.loads(line)
-    except json.JSONDecodeError as error:
-        raise LeaderboardError(f"{path.as_posix()} line {number} is not JSON: {error}") from error
-    if not isinstance(row, dict):
-        raise LeaderboardError(f"{path.as_posix()} line {number} is not a JSON object")
-    missing = [key for key in required if key not in row]
-    if missing:
-        raise LeaderboardError(f"{path.as_posix()} line {number} is missing {missing}")
-    return row
-
-
-def read_trials(root: Path) -> tuple[list[TrialLine], int]:
-    """Every line of the trial ledger, and how many of them carry no ``cohort`` key."""
+def _read_trials(root: Path) -> tuple[list[TrialLine], int, int]:
     path = TRIAL_LEDGER
     trials: list[TrialLine] = []
     legacy = 0
-    for number, line in _lines(root / path):
-        row = _parse(path, number, line, _TRIAL_FIELDS)
+    records, skipped = _records(root, path, _TRIAL_FIELDS)
+    for number, row in records:
         if row["loss"] not in LOSSES:
             raise LeaderboardError(
                 f"{path.as_posix()} line {number}: loss {row['loss']!r} is not one of "
@@ -186,12 +186,26 @@ def read_trials(root: Path) -> tuple[list[TrialLine], int]:
                 refused=row.get("refused", 0),
             )
         )
+    return trials, legacy, skipped
+
+
+def read_trials(root: Path) -> tuple[list[TrialLine], int]:
+    """Every record of the trial ledger, and how many of them carry no ``cohort`` key.
+
+    Torn lines are skipped (see the module docstring); :func:`render` prints how many.
+    """
+    trials, legacy, _skipped = _read_trials(root)
     return trials, legacy
 
 
+def _read_comparisons(root: Path) -> tuple[list[dict[str, Any]], int]:
+    records, skipped = _records(root, COMPARISON_LEDGER, _COMPARISON_FIELDS)
+    return [row for _number, row in records], skipped
+
+
 def read_comparisons(root: Path) -> list[dict[str, Any]]:
-    path = COMPARISON_LEDGER
-    return [_parse(path, number, line, _COMPARISON_FIELDS) for number, line in _lines(root / path)]
+    """Every record of the comparison ledger; torn lines are skipped as in :func:`read_trials`."""
+    return _read_comparisons(root)[0]
 
 
 # ---------------------------------------------------------------------------
@@ -408,8 +422,8 @@ def render(root: Path) -> tuple[list[str], bool]:
     calls that a bug): it is printed under its own heading rather than dropped, and the entry
     point exits non-zero (``test_a_comparison_with_no_trials_is_reported_and_exits_non_zero``).
     """
-    trials, legacy = read_trials(root)
-    comparisons = read_comparisons(root)
+    trials, legacy, trials_skipped = _read_trials(root)
+    comparisons, comparisons_skipped = _read_comparisons(root)
 
     combined = count_all(root)
     headline = combined.trials
@@ -430,6 +444,9 @@ def render(root: Path) -> tuple[list[str], bool]:
         # agent ledgers are absent: an omitted line cannot be read as "no agent trials".
         agent_ledgers_line(combined),
     ]
+    for skipped, path in ((trials_skipped, TRIAL_LEDGER), (comparisons_skipped, COMPARISON_LEDGER)):
+        if skipped:
+            lines.append(f"  {skipped} unparseable line(s) skipped in {path.as_posix()}")
     if legacy:
         lines.append(
             f"  {legacy} line(s) carry no cohort key; they are {BASELINE_COHORT_NAME} (R86)"

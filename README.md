@@ -131,6 +131,14 @@ reasoning is in `docs/superpowers/phase1-decisions.md`.
 Writes may go past the boundary, and must: ingestion has to capture holdout rows or Phase 6 could
 never score them. **Only reads are sealed.**
 
+The holdout was revealed once, on 2026-12-14 (`docs/holdout-results.md`), and that reveal is
+committed. Research reads — the walk-forward, `compare`, the evaluators, `walkforward.load_for`,
+any trial — still stop at `dev_end`, forever. Only the daily job reads past it: `ingest`,
+`features` and `daily.forecast`, each given `--as-of` by the daily plan and each reading to
+`min(--as-of, store.read_limit(splits))`. `read_limit` is `dev_end` until the reveal is committed,
+and unbounded after it. Without `--as-of`, `ingest` and `features` stop at `dev_end` as before
+(R242).
+
 ## The point-in-time evidence
 
 The claim is that the feature table at `t` is the table that would have been built had nothing
@@ -231,8 +239,8 @@ uv run --locked python -m volab.leaderboard      # rank what the two ledgers alr
 ```
 
 The pipeline order is the order above: `compare` reads what `walkforward` wrote, and
-`leaderboard` computes nothing of its own. Everything stops at `dev_end`; none of these commands
-takes an `--end`, and the walk-forward refuses a `--to` past the boundary loudly rather than
+`leaderboard` computes nothing of its own. As shown, with no `--as-of`, everything stops at
+`dev_end`; none of these commands takes an `--end`, and the walk-forward refuses a `--to` past the boundary loudly rather than
 clamping it silently.
 
 Gates, all of which CI enforces:
@@ -306,6 +314,10 @@ docs/
   the data each contestant is handed rather than a claim about its code.
 - **Every trial is counted.** A run of N configurations appends exactly N ledger lines, and the
   ledger is append-only.
+- **Only the daily job reads past `dev_end`.** `store.read_limit` is the one public bound past it,
+  and a caller scan in `tests/test_store_seal.py` allows only `volab.ingest.__main__`,
+  `volab.features.__main__` and `volab.daily.forecast` to name it. Before a committed reveal it is
+  `dev_end`, and sealed rows still need both keys.
 
 ## Known limitations, stated rather than discovered later
 

@@ -39,6 +39,7 @@ from volab.config import Settings, load_settings
 from volab.errors import ParseRefused, RawOverwrite
 from volab.ingest import bars, fred, option_mfiv, vix
 from volab.ingest._http import Transport, default_transport
+from volab.ingest.curate import _to_float
 from volab.paths import Tier, validate_segment
 from volab.sessions import get_calendar
 from volab.store import write_raw
@@ -74,6 +75,11 @@ _STAMP = "%Y%m%dT%H%M%SZ"
 # gitignored folder (R270), and ``fetch_source`` refuses it.
 SOURCES: tuple[str, ...] = ("nasdaq_bars", "nasdaq_dividends", "cboe_vix", "fred", "option_mfiv")
 DERIVED_SOURCES: frozenset[str] = frozenset({"option_mfiv"})
+
+# The column curation reads strictly, per fetched source. A source listed here must also return
+# rows: an empty body would otherwise take a monthly slot or be reported as a successful fetch.
+# ``nasdaq_dividends`` is absent because SPY and IWM legitimately return no rows.
+_VALUE_COLUMN: dict[str, str] = {"nasdaq_bars": "close", "cboe_vix": "close", "fred": "value"}
 
 
 def _payload_root(settings: Settings, source: str, symbol: str) -> Path:
@@ -294,8 +300,20 @@ def fetch_source(
     # parser as a KeyError or an AttributeError as readily as a ValueError, and all of them mean
     # the response arrived and was rejected. Only this call is wrapped -- not the transport above,
     # whose faults mean the fetch did not complete, and not the archive write below.
+    #
+    # Parsing is not enough on its own: a body with no rows, or a close curation cannot read,
+    # parses fine and would be just as permanent. So the column curation reads strictly is checked
+    # here with curation's own conversion, and an empty frame is refused where empty is abnormal.
     try:
-        _parse(source, body, symbol=symbol, fetched_at=stamp, source_url=url, settings=resolved)
+        frame = _parse(
+            source, body, symbol=symbol, fetched_at=stamp, source_url=url, settings=resolved
+        )
+        column = _VALUE_COLUMN.get(source)
+        if column is not None:
+            if frame.empty:
+                raise ValueError("the response parsed to no rows")
+            for value, as_of in zip(frame[column], frame["as_of"], strict=True):
+                _to_float(value, column=column, symbol=symbol, as_of=as_of)
     except Exception as exc:
         raise ParseRefused(f"unreadable response from {url}: {type(exc).__name__}: {exc}") from exc
     extension = "json" if source.startswith("nasdaq") else "csv"
