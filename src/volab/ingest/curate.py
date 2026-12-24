@@ -18,7 +18,8 @@ Two checks beyond typing:
   information and leaves the adjust-or-exclude decision there, with the facts in hand.
 
 Reads go through ``load_panel`` and writes through ``store.write_curated``, so nothing here
-touches Parquet. ``end`` is always the caller's and never exceeds ``dev_end``.
+touches Parquet. ``end`` is always the caller's: ``dev_end``, or
+``min(--as-of, store.read_limit(splits))`` for the daily job (R242).
 """
 
 from __future__ import annotations

@@ -5,11 +5,11 @@ writes both back to the store, one partition per ``as_of``. This is the only cod
 package that touches the store: ``build_features`` is handed a loaded panel and never reads, which
 is what lets the point-in-time suite perturb it.
 
-**There is no unlock flag and no way to ask for an ``end`` past ``dev_end``.** Writes may go past
-the boundary elsewhere in this project -- ingestion must, or the holdout could never be scored --
-but every read here, and therefore every feature and target row, stops at
-``settings.splits.dev_end``. Phase 6 unlocks once, with both keys and an audit line, to derive the
-holdout's rows. An ``--end`` argument accepting a later date would quietly defeat that.
+**There is no unlock flag and no ``--end``.** Every read here, and therefore every feature and
+target row, stops at ``settings.splits.dev_end`` unless ``--as-of`` is given. With ``--as-of DATE``
+(the daily plan passes it) the build reads and writes to ``min(DATE, store.read_limit(splits))``:
+still ``dev_end`` before the reveal is committed, and the date itself after it (R242). Research
+reads go through ``walkforward.load_for``, which stops at ``dev_end`` whatever is built here.
 
 Nor can the boundary itself be moved *later* -- the direction that would open the seal -- by
 the environment: ``VOLAB_SPLITS_DEV_END`` may only move it *earlier*, and

@@ -4,10 +4,11 @@ Four verbs, deliberately separable. ``fetch`` touches the network and the archiv
 else; ``build-raw`` replays the archive into raw Parquet with no network at all; ``curate`` types
 raw into the panel. ``backfill`` runs the three in order.
 
-**There is no unlock flag and no way to ask for an ``end`` past ``dev_end``.** Ingestion writes
-past the boundary -- it must, or the holdout could never be scored later -- but every read, and
-therefore every curated row, stops at ``settings.splits.dev_end``. Phase 6 unlocks once, with
-both keys and an audit line, to derive the holdout's curated rows from raw.
+**There is no unlock flag and no ``--end``.** Ingestion writes past the boundary -- it must, or
+the holdout could never be scored later -- but every read, and therefore every curated row, stops
+at ``settings.splits.dev_end`` unless ``--as-of`` is given. With ``--as-of DATE`` (the daily
+plan passes it) curation reads to ``min(DATE, store.read_limit(splits))``: still ``dev_end``
+before the reveal is committed, and the date itself after it (R242).
 
 Nor can the boundary itself be moved *later* by the environment: ``VOLAB_SPLITS_DEV_END`` may
 only move it *earlier*, and ``load_settings`` refuses a value past the literal in
