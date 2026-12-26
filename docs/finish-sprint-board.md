@@ -61,10 +61,10 @@ Branch `agent/audit-fixes`, worktree `vol-lab-phase5/.claude/worktrees/audit-fix
 
 | id | story | role | depends on | acceptance | state |
 |---|---|---|---|---|---|
-| F5-01 | Lift the post-reveal seal pins in curate, features and the daily forecast so live forecasts run; research pins stay at `dev_end`. Dhruv chose "lift the caps" 2026-12-23 | architect, then implementer | design | sealed-world tests unchanged; a revealed-world test forecasts a live date | built (`347ad70`, `1a2b14d`, `ccf305f`, `45b591f`, `c6a2848`; R242); in #49. Daily still fails ~5 of 12 until VIX/FRED cadence, MFIV live source and champion choice are decided |
-| F5-02 | One shared JSONL reader: a torn ledger line is skipped and counted, never fatal, in counts and the leaderboard | implementer | none | torn-line tests for trials and comparisons; leaderboard shows the skip count | built (`6a8b798`); in #49 |
-| F5-03 | Refuse empty or non-finite vendor responses before they are archived | implementer | none | refusal tests; zero false refusals over every committed payload | built (`d84e9d1`), 39/39 payloads pass; in #49 |
-| F5-04 | MFIV K0 from strikes with both quotes; test the K0 correction term | implementer | none | one-sided-K0 and off-strike-forward tests; mutant check | built (`138c712`, `f58d36b`: parity fill); in #49. Stored MFIV not re-derived |
+| F5-01 | Lift the post-reveal seal pins in curate, features and the daily forecast so live forecasts run; research pins stay at `dev_end`. Dhruv chose "lift the caps" 2026-12-23 | architect, then implementer | design | sealed-world tests unchanged; a revealed-world test forecasts a live date | built (`347ad70`, `1a2b14d`, `ccf305f`, `45b591f`, `c6a2848`; R242); merged in #49 (`fb17b21`). Daily still fails ~5 of 12 until VIX/FRED cadence, MFIV live source and champion choice are decided |
+| F5-02 | One shared JSONL reader: a torn ledger line is skipped and counted, never fatal, in counts and the leaderboard | implementer | none | torn-line tests for trials and comparisons; leaderboard shows the skip count | built (`6a8b798`); merged in #49 (`fb17b21`) |
+| F5-03 | Refuse empty or non-finite vendor responses before they are archived | implementer | none | refusal tests; zero false refusals over every committed payload | built (`d84e9d1`), 39/39 payloads pass; merged in #49 (`fb17b21`) |
+| F5-04 | MFIV K0 from strikes with both quotes; test the K0 correction term | implementer | none | one-sided-K0 and off-strike-forward tests; mutant check | built (`138c712`, `f58d36b`: parity fill); merged in #49 (`fb17b21`). Stored MFIV not re-derived |
 
 ## Sprint F3: drafts for the user
 
