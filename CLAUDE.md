@@ -6,9 +6,7 @@ invariants; read its "The split" and "Enforced invariants" sections before chang
 
 ## Hard rules
 
-- **The seal holds.** `dev_end` is 2025-12-31 in `config/base.yaml`. Never move it later, never add a way to read past
-  it, and never read, paste or summarise sealed data. The holdout was scored once (2026-12-14,
-  `docs/holdout-results.md`); a new look needs a new pre-registration and is counted.
+- **The seal holds, and the reveal is spent.** `dev_end` is 2025-12-31 in `config/base.yaml`; never move it later. Research reads (walk-forward, compare, evaluators, `load_for`, any trial) stop at `dev_end` forever. The holdout was scored once (2026-12-14, `docs/holdout-results.md`); a new look needs a new pre-registration and is counted. Since that reveal is committed, only the daily job reads past `dev_end`: `ingest`, `features` and `daily.forecast`, each to `min(--as-of, store.read_limit(splits))`. Never add another caller, a key or a flag, and never let a post-`dev_end` row reach a trial or a reported number.
 - **Every change goes through a pull request.** No direct pushes to `main`.
 - **No trading.** This repo forecasts; nothing here places orders. Its outputs may feed Dhruv-cs50/breakout-desk as a
   risk layer, which is paper only.
@@ -43,7 +41,8 @@ evaluators, leaderboard (README "Getting started").
 | --- | --- |
 | Only `store.py` touches Parquet | `tests/test_import_discipline.py` |
 | `dev_end` can only move earlier via env | `load_settings` + `tests/test_config.py` |
-| Sealed rows can't be read without both keys | `tests/test_store_seal.py`, `tests/test_holdout_scan.py` |
+| **Before a committed reveal**, sealed rows can't be read without both keys | `tests/test_store_seal.py`, `tests/test_holdout_scan.py` |
+| Only the three daily stages read past `dev_end` | the `read_limit` caller scan in `tests/test_store_seal.py` |
 | Truncated panel equals the full panel cut at the origin | `tests/test_truncation_equivalence.py` and the other `*_truncation.py` tests |
 | A contestant can't see past its origin | the conformance suite in `tests/model_conformance.py` |
 | The research agent can't express a peek | `tests/test_agent_discipline.py`, closed tool vocabulary |

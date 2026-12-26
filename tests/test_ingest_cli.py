@@ -469,6 +469,72 @@ def test_ingestion_writes_past_dev_end_but_curation_does_not(
             assert _curated(synthetic_store, BARS_DATASET, symbol) == DEV_BARS
 
 
+# -- 3b. --as-of, the daily job's bound (R242) -----------------------------------------------
+#
+# The daily ingest stage runs ``backfill --as-of DATE``. Before a committed reveal the date changes
+# nothing: curation stops at ``dev_end``. Once the reveal is committed it curates to
+# ``min(--as-of, store.read_limit(splits))`` and not a session later. Without ``--as-of`` the bound
+# is ``dev_end`` whatever the seal's state, so a hand run is what it always was.
+
+
+def _reveal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Treat the synthetic store's splits as revealed. Runs after the conftest's sealing stub."""
+    import volab.store as store
+
+    monkeypatch.setattr(store, "_reveal_committed", lambda splits: True)
+
+
+@pytest.mark.parametrize("verb", ["curate", "backfill"])
+@pytest.mark.parametrize(
+    ("as_of", "expected"),
+    [
+        (dt.date(2024, 1, 2), [*DEV_BARS, dt.date(2024, 1, 2)]),
+        (dt.date(2024, 1, 3), DEV_BARS + FUTURE_BARS),
+    ],
+)
+def test_after_a_committed_reveal_curation_reaches_as_of_and_no_further(
+    verb: str,
+    as_of: dt.date,
+    expected: list[dt.date],
+    synthetic_store: SyntheticStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _prepare(verb, synthetic_store, monkeypatch)
+    _reveal(monkeypatch)
+    calls = _record_reads(monkeypatch)
+
+    assert cli.main([verb, "--as-of", as_of.isoformat()]) == 0
+
+    assert calls, "the verb never read the store, so this test proved nothing"
+    assert {call["end"] for call in calls} == {as_of}
+    assert all(not call.get("allow_holdout") for call in calls)
+    for symbol in UNIVERSE:
+        assert _curated(synthetic_store, BARS_DATASET, symbol) == expected
+
+
+@pytest.mark.parametrize(
+    ("revealed", "argument"),
+    [(False, ["--as-of", "2024-01-03"]), (False, []), (True, [])],
+    ids=["sealed-as-of", "sealed", "revealed-no-as-of"],
+)
+def test_curation_stops_at_dev_end_unless_revealed_and_dated(
+    revealed: bool,
+    argument: list[str],
+    synthetic_store: SyntheticStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _prepare("curate", synthetic_store, monkeypatch)
+    if revealed:
+        _reveal(monkeypatch)
+    calls = _record_reads(monkeypatch)
+
+    assert cli.main(["curate", *argument]) == 0
+
+    assert {call["end"] for call in calls} == {DEV_END}
+    for symbol in UNIVERSE:
+        assert _curated(synthetic_store, BARS_DATASET, symbol) == DEV_BARS
+
+
 @pytest.mark.parametrize("verb", VERBS)
 @pytest.mark.parametrize(
     "argument",
@@ -502,7 +568,13 @@ def test_the_parser_defines_no_option_that_could_move_the_boundary(
         cli.main(["--help"])
 
     options = capsys.readouterr().out.split("options:")[1]
-    assert set(re.findall(r"(?<![\w-])--?[a-z][\w-]*", options)) == {"-h", "--help", "--source"}
+    # ``--as-of`` names a day to curate to; it bounds a read below ``read_limit`` and never past it.
+    assert set(re.findall(r"(?<![\w-])--?[a-z][\w-]*", options)) == {
+        "-h",
+        "--help",
+        "--source",
+        "--as-of",
+    }
 
 
 # -- 4. --source --------------------------------------------------------------------------------

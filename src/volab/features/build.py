@@ -391,8 +391,10 @@ def build_features(
     #
     # Reaching the span forward to ``through`` rather than cutting it back to the last bar is the
     # repair that keeps the knowable exogenous row instead of discarding it. It is a no-op
-    # wherever the panel already reaches the cutoff, which is every call the CLI makes, so the
-    # persisted table does not move; ``tests/test_features_cli.py`` pins that.
+    # wherever the panel already reaches the cutoff, which is every CLI call bounded at
+    # ``dev_end``, so the persisted table does not move; ``tests/test_features_cli.py`` pins that.
+    # A daily ``--as-of`` build after the reveal may end on a session with no bar yet, and then
+    # emits that session's knowable exogenous row (R242).
     span_end = max(max(days), through)
     sessions = sessions_between(calendar, min(days), span_end)
     stray = sorted(set(days) - set(sessions))

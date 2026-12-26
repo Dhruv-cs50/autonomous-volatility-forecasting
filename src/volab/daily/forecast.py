@@ -7,13 +7,13 @@ definition. The hash is there *as well as* the sha so that a dirty tree is still
 sha alone names a commit whose contents are not what ran.
 
 **No count from this file is a reported number.** It is gitignored (``data/**`` already is, and no
-exception was added for it), and it has to be: until the reveal, the champion on these lines is a
-*pseudo*-champion -- the current dev winner, labelled ``kind="pseudo"`` rather than the registered
-one (R158 Q2) -- and a tracked file would put unregistered numbers into git. The reported counts
-remain the trial and comparison ledgers, and **this module writes nothing else**: not those two,
-and not the evaluators' decision sink. Three tests pin that: no code string names one of the
-three files, a write creates no file but this one, and a run with the ledger writer replaced by a
-tripwire leaves every ledger byte-identical.
+exception was added for it), and it has to be: the champion on these lines is a *pseudo*-champion
+-- the latest ledger run's winner, labelled ``kind="pseudo"`` rather than the registered one (R158
+Q2), before the reveal and after it -- and a tracked file would put unregistered numbers into git.
+The reported counts remain the trial and comparison ledgers, and **this module writes nothing
+else**: not those two, and not the evaluators' decision sink. Three tests pin that: no code
+string names one of the three files, a write creates no file but this one, and a run with the
+ledger writer replaced by a tripwire leaves every ledger byte-identical.
 
 **One line per day per configuration is enforced here, not hoped for.** A configuration is
 ``(as_of, symbol, horizon)``. ``append_forecasts`` refuses a batch that repeats a key, or that
@@ -35,23 +35,25 @@ the numbers (R70). The ``run`` verb passes the instant it took for its own start
 configured ``Splits`` (``Splits.region_of``), and a copy stored on the line could only go stale
 if ``holdout_end`` later moves, while adding a settings dependency to a writer that needs none.
 
-**The champion is a dev winner, and the stage says so.** ``volab.daily.champion`` derives it from
-the trial ledger through the leaderboard; ``pseudo_fingerprint`` fingerprints it with
-``kind="pseudo"`` and has no parameter to say otherwise. ``main`` prints each configuration's
-champion under a heading that calls it the dev-window leaderboard winner and not the registered
-champion.
+**The champion is a pseudo-champion, and the stage says so.** ``volab.daily.champion`` derives
+it from the trial ledger through the leaderboard: the winner of the latest ledger run for the
+configuration, which is not always a dev-window run (the h1 champions come from the 2026-12-14
+holdout-scoring run). ``pseudo_fingerprint`` fingerprints it with ``kind="pseudo"`` and has no
+parameter to say otherwise. ``main`` prints each configuration's champion under a heading that
+calls it the latest ledger run's winner and not the registered champion.
 
 **``main`` fits each champion and writes its line.** For every configuration it derives the
 pseudo-champion, finds the model the ledger names (``champion_model``), reads the panel and the
-targets from the store **to the earlier of ``--as-of`` and ``dev_end``** and nothing later, and
+targets from the store **to ``min(--as-of, store.read_limit(splits))``** and nothing later, and
 fits that one model at ``as_of`` through ``volab.walkforward.evaluate`` -- the walk-forward's own
 fit at an origin, handed a cohort of one -- so the panel truncation, the knowable-target slice, the
 thin-training and null-regressor skips and a model's own refusal are the walk-forward's and there
 is no second fitting path. The bound needs no key and the names of the two keys do
-not appear under this package (a derived scan asserts it): a read at or before ``dev_end`` is
-ordinary. A date past ``dev_end`` is therefore read to ``dev_end``, finds a panel that ends before
-it, and is refused at every configuration; the plan refuses such a date before any stage runs, so
-that path is reached only by running this module by hand.
+not appear under this package (a derived scan asserts it). ``read_limit`` is ``dev_end`` until the
+reveal is committed and unbounded after it (R242). Before the reveal a date past ``dev_end`` is
+therefore read to ``dev_end``, finds a panel that ends before it, and is refused at every
+configuration -- and the plan refuses such a date before any stage runs. After the reveal it is
+read to the date itself, like any other.
 
 **A configuration that cannot be forecast is refused with its reason, and the others still
 write.** The reasons: no champion, a cohort or model that cannot be rebuilt, a champion that does
@@ -97,7 +99,7 @@ from volab.jsonl import append_text
 from volab.models.base import Cohort, Model
 from volab.panel import as_of_dates, load_curated_panel
 from volab.sessions import get_calendar
-from volab.store import git_state
+from volab.store import git_state, read_limit
 from volab.walkforward import evaluate, load_targets
 
 FORECAST_LOG = Path("data") / "forecasts.jsonl"
@@ -426,8 +428,8 @@ def _forecast(
 ) -> tuple[float, int]:
     """Read the panel (once per symbol, kept in ``panels``) and targets to ``end``, then fit.
 
-    ``end`` is the caller's ``min(as_of, dev_end)``; nothing here widens it. A store that cannot be
-    read is a refusal for the configuration, not a crash of the stage.
+    ``end`` is the caller's ``min(as_of, read_limit(splits))``; nothing here widens it. A store
+    that cannot be read is a refusal for the configuration, not a crash of the stage.
     """
     if symbol not in panels:
         try:
@@ -467,7 +469,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     is the directory holding ``data/``: the ledger is read from it and the log written to it. The
     fingerprint is always taken of the repository itself, so a rehearsal root changes where the
     ledger is read and the log written, not what is hashed. The store is read to
-    ``min(--as-of, dev_end)``.
+    ``min(--as-of, store.read_limit(splits))``.
     """
     parser = argparse.ArgumentParser(prog="python -m volab.daily.forecast", description=__doc__)
     parser.add_argument(
@@ -491,16 +493,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     arguments = parser.parse_args(argv)
     settings = load_settings()
-    # The earlier of the two. A read at or before dev_end is ordinary and needs no key; a date past
-    # it is read to dev_end and nothing later, and ``fit_champion`` then refuses it.
-    end = min(arguments.as_of, settings.splits.dev_end)
+    # R242: dev_end until the reveal is committed, so a later date finds a short panel and is
+    # refused; after it, the date itself. Never a key.
+    end = min(arguments.as_of, read_limit(settings.splits))
     calendar = get_calendar(settings)
     log = forecast_log_path(arguments.root)
     already = _existing_keys(log)
     print(f"as_of {arguments.as_of}")
     print(
-        "PSEUDO-CHAMPION: each model below is the dev-window leaderboard winner, NOT the "
-        "registered champion; the reveal has not happened"
+        "PSEUDO-CHAMPION: each model below is the winner of the latest ledger run for its "
+        "configuration, NOT the registered champion"
     )
     panels: dict[str, pd.DataFrame | ForecastRefused] = {}
     lines: list[ForecastLine] = []

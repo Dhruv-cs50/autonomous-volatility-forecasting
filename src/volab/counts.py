@@ -6,14 +6,20 @@ in the first file's count. :func:`count_all` counts all three and keeps them sep
 ``total`` the sum of the two *trial* ledgers: ``agent_comparisons`` is comparison records, not
 trials, and is reported beside the total rather than inside it.
 
-**This module imports only the standard library (R212).** It does not import ``volab.candidate``,
+**This module imports only the standard library and ``volab.jsonl`` (R212)**, which imports no
+``volab`` module. It does not import ``volab.candidate``,
 which defines the agent ledgers' paths: that resolves reference models and loads ``arch``, which
 costs three seconds, and ``volab.leaderboard`` imports this module and was engineered not to pay
 that (``leaderboard/__init__.py``). Nor does it import ``volab.walkforward``, whose
 ``count_trials`` is the trial ledger's writers' own counter: that module reaches ``volab.store``,
 and the agent CLI is inside the R192 store-reach fence. All three paths are therefore repeated as
 literals and ``tests/test_counts.py`` pins each to its original, and pins ``count_all(...).trials``
-to ``count_trials`` on the same files.
+to ``count_trials`` on the same healthy files.
+
+**A count is of parsed records, not lines** (audit finding 2): a non-blank line that is not a
+JSON object -- a write torn by a killed process -- is not a record and is not counted, which is
+how ``volab.leaderboard`` reads the same files, so its headline and its cohort breakdown agree.
+``count_trials`` still counts non-blank lines, so on a torn ledger it is one higher.
 
 **What this claims (R186).** ``count_trials`` is reachable only from its definition:
 ``tests/test_counts.py`` derives that by walking ``src/volab``, so every surface that prints a
@@ -28,6 +34,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from volab.jsonl import read_records
+
 # Repeated from ``volab.candidate`` and ``volab.walkforward``, which are not imported (see the
 # module docstring); ``tests/test_counts.py`` pins each to its original.
 TRIAL_LEDGER: Path = Path("data") / "trials.jsonl"
@@ -37,7 +45,7 @@ AGENT_COMPARISON_LEDGER: Path = Path("data") / "agent_comparisons.jsonl"
 
 @dataclass(frozen=True)
 class LedgerCounts:
-    """Line counts of the three ledgers; ``total`` is ``trials + agent_trials`` only."""
+    """Record counts of the three ledgers; ``total`` is ``trials + agent_trials`` only."""
 
     trials: int
     agent_trials: int
@@ -60,13 +68,11 @@ def agent_ledgers_line(counts: LedgerCounts) -> str:
 
 
 def _count_lines(path: Path) -> int:
-    if not path.exists():
-        return 0
-    return sum(1 for line in path.read_text(encoding="utf-8").splitlines() if line.strip())
+    return len(read_records(path)[0])
 
 
 def count_all(root: Path) -> LedgerCounts:
-    """The non-blank line count of each ledger under ``root``; an absent file is ``0``.
+    """The parsed-record count of each ledger under ``root``; an absent file is ``0``.
 
     ``root`` is the **parent** of the storage root, i.e. ``settings.storage_root.parent``, since
     every ledger path (``data/trials.jsonl``, ``data/agent_trials.jsonl``, ...) already begins with

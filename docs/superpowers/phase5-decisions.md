@@ -2296,3 +2296,42 @@ bound is 0.0. The harness states both; this record does not choose between them.
 
 **What would turn the SPY direction into a result:** a new pre-registration, on data not yet looked
 at. That is Dhruv's decision, and nothing here starts it.
+
+## R242 — the daily job's three seal pins lift to min(--as-of, read_limit) after the committed reveal
+
+**Dhruv's decision, 2026-12-23, after audit finding 1: "Lift the caps".** The finding was that the
+daily forecast could not work after the reveal. `store.load_panel` already serves reads past
+`dev_end` once the reveal is committed, but HR-7 left three pins at `dev_end`: `ingest`'s curate
+step, the `features` build, and `daily.forecast`. So no live row was ever curated, built or read.
+
+**What lifts.** `store.read_limit(splits)` is a new public accessor. It returns `dev_end` while the
+seal holds and `date.max` once the reveal is committed, and it asks the same predicate
+`load_panel` asks about the caller's splits. It holds no key. `ingest` and `features` take an
+optional `--as-of DATE`, and the daily plan now passes it to both, as it already did to
+`forecast`. Each stage reads to `min(--as-of, read_limit(splits))`. For `features` that date is
+also `through`, so it is never `date.max`. Without `--as-of`, `ingest` and `features` stop at
+`dev_end` exactly as before, printed line included.
+
+**What stays.** Research reads stay at `dev_end` forever: `walkforward.load_for`, `compare`, the
+evaluators, the walk-forward CLI and any trial. No key, flag or config value was added. The
+forecast stage's heading no longer says the reveal has not happened. It calls the champion the
+latest ledger run's winner: the pseudo-champion, not the registered one. How the champion is
+chosen did not change.
+
+**The guard.** A caller scan in `tests/test_store_seal.py` allows only `volab.ingest.__main__`,
+`volab.features.__main__` and `volab.daily.forecast` to name `read_limit` under `src/`. The seal
+witnesses now count `read_limit` as the second caller of `_read_limit` and a reader of
+`_reveal_committed`. The suite still forces the seal shut whatever HEAD says. The revealed-world
+tests monkeypatch the predicate on synthetic stores, and none reads the repository's `data/`.
+
+**Still blocked.** With this lift about 7 of 12 configurations forecast, and the day still exits 1
+until Dhruv decides these three:
+
+- (a) VIX and FRED are archived monthly, so the live `iv_*` features go null mid-month and the
+  `har_rv_iv_own` champions (IWM h22 and h66, QQQ h66) refuse.
+- (b) MFIV comes only from the option mirror, which ends in 2025-12, so the `har_rv_mfiv`
+  champions (SPY h5, IWM h5) refuse every live day.
+- (c) The champion is the latest ledger run's winner, and the h1 champions come from the
+  2026-12-14 holdout-scoring run.
+
+No ingest, features, daily or forecast run was made against the repository's data.

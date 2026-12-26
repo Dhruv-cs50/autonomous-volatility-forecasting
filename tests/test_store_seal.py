@@ -169,6 +169,60 @@ def test_the_limit_and_the_region_never_disagree() -> None:
             assert (day <= limit) is (SPLITS.region_of(day) in regions), (revealed, unlocked, day)
 
 
+def test_the_public_read_limit_is_dev_end_while_sealed() -> None:
+    assert store.read_limit(SPLITS) == DEV_END
+
+
+def test_the_public_read_limit_is_unbounded_once_the_reveal_is_committed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[Splits] = []
+
+    def revealed(splits: Splits) -> bool:
+        asked.append(splits)
+        return True
+
+    monkeypatch.setattr(store, "_reveal_committed", revealed)
+
+    assert store.read_limit(SPLITS) == dt.date.max
+    assert asked == [SPLITS], "the predicate must be asked about the caller's splits"
+
+
+def test_the_public_read_limit_never_asks_for_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_key_is_asked(_: bool) -> bool:
+        raise AssertionError("read_limit must not consult the keys")
+
+    monkeypatch.setattr(store, "_unlock_granted", no_key_is_asked)
+
+    assert store.read_limit(SPLITS) == DEV_END
+
+
+# Only the daily job reads past ``dev_end`` once the reveal is committed (R242): the three stages,
+# each to ``min(--as-of, read_limit(splits))``. Research reads stay at ``dev_end`` and never ask.
+_READ_LIMIT_CALLERS = frozenset(
+    {"volab.ingest.__main__", "volab.features.__main__", "volab.daily.forecast"}
+)
+
+
+def test_only_the_three_daily_stages_name_read_limit() -> None:
+    callers = set()
+    for path in sorted(_SRC.rglob("*.py")):
+        if path == _SRC / "store.py":
+            continue
+        source = path.read_text(encoding="utf-8")
+        for node in ast.walk(ast.parse(source)):
+            named = (
+                (isinstance(node, ast.Name) and node.id == "read_limit")
+                or (isinstance(node, ast.Attribute) and node.attr == "read_limit")
+                or (isinstance(node, ast.alias) and node.name == "read_limit")
+                or (isinstance(node, ast.Constant) and node.value == "read_limit")
+            )
+            if named:
+                relative = path.relative_to(_SRC.parent).with_suffix("")
+                callers.add(".".join(relative.parts))
+    assert callers == _READ_LIMIT_CALLERS, sorted(callers ^ _READ_LIMIT_CALLERS)
+
+
 # ---- W3, W19, W20, W21: through load_panel ---------------------------------------------------
 
 
@@ -627,10 +681,20 @@ def test_the_seal_is_one_comparison_against_one_bound() -> None:
     assert sorted(ast.unparse(g.comparators[0]) for g in gates) == ["effective.dev_end", "limit"]
     assert sum(1 for g in gates if ast.unparse(g.comparators[0]) == "limit") == 1
 
-    assert len(_calls_of(_STORE_TREE, "_read_limit")) == 1
+    # The guard, and the public accessor the three daily stages bound their reads with.
+    assert {
+        node.name
+        for node in _STORE_TREE.body
+        if isinstance(node, ast.FunctionDef) and _calls_of(node, "_read_limit")
+    } == {"load_panel", "read_limit"}
+    assert len(_calls_of(_STORE_TREE, "_read_limit")) == 2
     assert len(_calls_of(_STORE_TREE, "_unlock_granted")) == 1
     # Only the guard and the read-only accessor ask; and only by calling, never by aliasing.
-    assert _functions_mentioning("_reveal_committed") == {"load_panel", "reveal_is_committed"}
+    assert _functions_mentioning("_reveal_committed") == {
+        "load_panel",
+        "read_limit",
+        "reveal_is_committed",
+    }
     assert len(_names(_STORE_TREE, "_reveal_committed")) == len(
         _calls_of(_STORE_TREE, "_reveal_committed")
     )
@@ -642,6 +706,7 @@ def test_the_seal_is_one_comparison_against_one_bound() -> None:
 def test_nothing_but_git_and_the_splits_decides_the_seal() -> None:
     for name in (
         "_read_limit",
+        "read_limit",
         "_completed_reveal_in",
         "_reveal_committed_in",
         "_reveal_committed",
@@ -714,6 +779,7 @@ _PUBLIC = frozenset(
     {
         "load_panel",
         "git_state",
+        "read_limit",
         "reveal_is_committed",
         "reveal_scope",
         "record_reveal_opened",

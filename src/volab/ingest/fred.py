@@ -25,6 +25,7 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import io
+import math
 
 import exchange_calendars as xcals
 import pandas as pd
@@ -49,12 +50,15 @@ def fred_url(series: str) -> str:
 
 def _validate_number(text: str, *, series: str, day: dt.date) -> str:
     try:
-        float(text)
+        finite = math.isfinite(float(text))
     except ValueError:
+        finite = False
+    # ``float`` accepts "nan" and "inf"; curation refuses both, so they must not reach raw.
+    if not finite:
         raise ValueError(
             f"could not parse {series} value {text!r} on {day} as a number; refusing to coerce "
             "it, because a silent zero in a macro series is worse than a failed ingest"
-        ) from None
+        )
     return text
 
 

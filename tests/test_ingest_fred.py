@@ -55,6 +55,15 @@ def test_fetch_fred_refuses_an_unparseable_value() -> None:
         _fred("fred_with_dot.csv", "DGS10")
 
 
+@pytest.mark.parametrize("text", ["nan", "NaN", "inf", "-Infinity"])
+def test_fetch_fred_refuses_a_non_finite_value(text: str) -> None:
+    """``float`` accepts these, so they would reach raw and make curation raise forever."""
+    body = f"observation_date,BAA10Y\n2023-06-15,{text}\n".encode()
+
+    with pytest.raises(ValueError, match="could not parse"):
+        fetch_fred("BAA10Y", transport=lambda url: body, calendar=CAL, fetched_at=FETCHED)
+
+
 def test_fred_requests_carry_no_browser_user_agent() -> None:
     """FRED tarpits a browser User-Agent; Nasdaq refuses a request without one.
 
