@@ -4,7 +4,7 @@ Phases 0–6 are complete; the holdout was scored once on 2026-12-14 (`docs/hold
 board covers what the user chose to finish afterwards, on 2026-12-15.
 
 **Run serially, one subagent at a time** (the user's choice: this is an 8 GB machine). Branch
-`agent/finish`, cut from `main` at `5011cb3`.
+`agent/finish`, cut from `main` at `5011cb3`. The serial rule was waived on 2026-12-17 (see Workstreams).
 
 **Standing constraints for every story:** never set `allow_holdout`, never read
 `VOLAB_HOLDOUT_UNLOCK`, never add `@pytest.mark.holdout`, do not extend the ratchet's `ALLOWED`. No
@@ -34,10 +34,11 @@ Design and plan: `docs/superpowers/specs/2026-12-05-matched-implied-vol-indices-
 
 | id | story | role | depends on | state |
 |---|---|---|---|---|
-| F2-01 | Plan task 1: VXN, RVX and VIX3M through ingest, curate and load | implementer | F1 closed | todo |
-| F2-02 | Plan task 2: four feature columns, kept out of the agent vocabulary | implementer | F2-01 | todo |
-| F2-03 | Plan task 3: the contestant `har_rv_iv_own` and its cohorts | implementer | F2-02 | todo |
-| F2-04 | Plan task 4: real data, byte identity, records | implementer | F2-03 | todo |
+| F2-01 | Plan task 1: VXN, RVX and VIX3M through ingest, curate and load | implementer | F1 closed | done (`2d5758f`) |
+| F2-02 | Plan task 2: four feature columns, kept out of the agent vocabulary | implementer | F2-01 | done (`8b6a967`) |
+| F2-03 | Plan task 3: the contestant `har_rv_iv_own` and its cohorts | implementer | F2-02 | done (`19e0a1b`) |
+| F2-04 | Plan task 4: real data, byte identity, records | implementer | F2-03 | done (`7e43a44`, `cc2788f`, R250); merged in #43 |
+| F2-05 | Run and record the cohorts at h=22 and h=66, on Dhruv's approval | WS-A | F2-04 merged | done (`aae0966`, `345a4ea`, R251): 90 trials, 12 comparisons, no measurable difference from VIX; merged in #45 |
 
 ## Sprint F4: build B1 (option-implied variance)
 
@@ -50,19 +51,32 @@ Design: `docs/superpowers/specs/2026-12-15-option-implied-variance-b1-design.md`
 | F4-02 | Plan task 2: the MFIV calculation on synthetic chains | implementer | F4-01 decided | done (0f81eb9) |
 | F4-03 | Plan task 3: derive, keep out of git, ingest (with `DTB3`) | implementer | F4-02 | done (6a7a37c) |
 | F4-04 | Plan task 4: feature columns and `har_rv_mfiv` | implementer | F4-03 | done (98429b1, fb0d266) |
-| F4-05 | Plan task 5: real data, byte identity, records, stop | implementer | F4-04 | done, stopped before any counted run (R272) |
+| F4-05 | Plan task 5: real data, byte identity, records, stop | implementer | F4-04 | done, stopped before any counted run (R272); merged in #46 |
+| F4-06 | Replace the two b1 cohorts with one that has no duplicate contestants (R273), in its own PR | WS-C | #46 merged | done; merged in #47 (`d08621c`) |
+| F4-07 | Score `b1-mfiv` once at h=5 and h=22: 96 trials, 12 comparisons. Approved by Dhruv 2026-12-21 | WS-C | F4-06 merged | done; merged in #48 (`bbf603f`). R274: the pre-registered rule (MFIV beats own-index IV for QQQ and IWM at h=5 under both losses) is not met; 9 of 12 cells as expected; SPY a direction only |
+
+## Sprint F5: audit fixes 1–4 (whole-repo audit of `bbf603f`, 2026-12-23)
+
+Branch `agent/audit-fixes`, worktree `vol-lab-phase5/.claude/worktrees/audit-fixes`. Approved by Dhruv 2026-12-23 ("Fix 1-4 first"). File sets are disjoint; each implementer commits with a pathspec.
+
+| id | story | role | depends on | acceptance | state |
+|---|---|---|---|---|---|
+| F5-01 | Lift the post-reveal seal pins in curate, features and the daily forecast so live forecasts run; research pins stay at `dev_end`. Dhruv chose "lift the caps" 2026-12-23 | architect, then implementer | design | sealed-world tests unchanged; a revealed-world test forecasts a live date | built (`347ad70`, `1a2b14d`, `ccf305f`, `45b591f`, `c6a2848`; R242); merged in #49 (`fb17b21`). Daily still fails ~5 of 12 until VIX/FRED cadence, MFIV live source and champion choice are decided |
+| F5-02 | One shared JSONL reader: a torn ledger line is skipped and counted, never fatal, in counts and the leaderboard | implementer | none | torn-line tests for trials and comparisons; leaderboard shows the skip count | built (`6a8b798`); merged in #49 (`fb17b21`) |
+| F5-03 | Refuse empty or non-finite vendor responses before they are archived | implementer | none | refusal tests; zero false refusals over every committed payload | built (`d84e9d1`), 39/39 payloads pass; merged in #49 (`fb17b21`) |
+| F5-04 | MFIV K0 from strikes with both quotes; test the K0 correction term | implementer | none | one-sided-K0 and off-strike-forward tests; mutant check | built (`138c712`, `f58d36b`: parity fill); merged in #49 (`fb17b21`). Stored MFIV not re-derived |
 
 ## Sprint F3: drafts for the user
 
 | id | story | role | state |
 |---|---|---|---|
 | F3-01 | Research the Nasdaq, Cboe and FRED terms on republishing raw data; the user decides | researcher | done: `docs/data-provider-terms.md`. 2026-12-15: the user leans private, but held the switch after hearing the cost (Actions minutes and branch protection on GitHub Free); the repo stays public for now |
-| F3-02 | Draft the paper from the committed record | writer | todo |
-| F3-03 | Draft the softened LinkedIn post; the user publishes | writer | todo |
+| F3-02 | Draft the paper from the committed record | writer | done (`6dbc8a3`, `6e6bbd0`); merged in #42 |
+| F3-03 | Draft the softened LinkedIn post; the user publishes | writer | draft done, kept outside git; its claims are backed in the paper (`5cdd1d5`) |
 
 ## B: option-chain study
 
-A design conversation with the user, not an agent story. **Decided 2026-12-15: exploratory, on 2016–2025 only.** The 2026 holdout is spent and the candidate data ends in Dec 2025, so B makes no confirmatory claim. **Data, decided 2026-12-15:** the `anahatsingh-ui/options-dataset-hist` mirror of Philipp Dubach's MIT dataset (EOD chains for SPY, QQQ and IWM with bid/ask, volume and OI, 4:00 pm ET snapshot; the original went offline in 2026). Kept out of git; nothing is downloaded until B's design is approved.
+A design conversation with the user, not an agent story. **Decided 2026-12-15: exploratory, on 2016–2025 only.** The 2026 holdout is spent and the candidate data ends in Dec 2025, so B makes no confirmatory claim. **Data, decided 2026-12-15:** the `anahatsingh-ui/options-dataset-hist` mirror of Philipp Dubach's MIT dataset (EOD chains for SPY, QQQ and IWM with bid/ask, volume and OI, 4:00 pm ET snapshot; the original went offline in 2026). Kept out of git; cloned at `37f6c45` after the design was approved (R270).
 
 ## Workstreams (master session, 2026-12-17)
 
@@ -74,7 +88,8 @@ R240-R249, WS-A R250-R259, WS-B R260-R269, WS-C R270-R279.
 
 | WS | Goal | Where | Owned paths | Depends on | Status |
 |----|------|-------|-------------|------------|--------|
-| master | F1-05d, then the `agent/finish` PR | `vol-lab-phase5`, `agent/finish` | this board, `tests/test_no_date_literals.py`, `tests/test_scoring_accounting.py`, `tools/score_leak_plants.py`, `docs/leak-*.md`, `docs/superpowers/phase5-decisions.md` (R240-R249) | none | F1-05d done; PR next |
-| WS-A | F2: build A (matched IV), merge `origin/main` first, PR not merged | `vol-lab-matched-iv`, `agent/matched-iv` | the A plan's files | none | starting |
-| WS-B | F3-02 paper draft and F3-03 softened LinkedIn draft | new worktree from `agent/finish` | `docs/paper.md`, `docs/paper/`, `../linkedin-posts-softened.md` (outside git) | none | starting |
-| WS-C | F4: B1-1 up to its stops, B1-2 meanwhile; B1-3 onward only after A merges | `vol-lab-phase5/.claude/worktrees/ws-c-mfiv`, `agent/ws-c-mfiv` | B1 plan task 1 and 2 files | F2 merged, for B1-3 onward | starting |
+| master | F1-05d, then the `agent/finish` PR | `vol-lab-phase5`, `agent/finish` | this board, `tests/test_no_date_literals.py`, `tests/test_scoring_accounting.py`, `tools/score_leak_plants.py`, `docs/leak-*.md`, `docs/superpowers/phase5-decisions.md` (R240-R249) | none | done; #41 merged (`4351a0a`) |
+| WS-A | F2: build A (matched IV), merge `origin/main` first, PR not merged | `vol-lab-matched-iv`, `agent/matched-iv` | the A plan's files | none | done; #43 merged (`6937ea9`), then #45 (`1066407`) |
+| WS-B | F3-02 paper draft and F3-03 softened LinkedIn draft | new worktree from `agent/finish` | `docs/paper.md`, `docs/paper/`, `../linkedin-posts-softened.md` (outside git) | none | done; #42 merged (`b077e6e`) |
+| WS-C | F4: B1-1 up to its stops, B1-2 meanwhile; B1-3 onward only after A merges | `vol-lab-phase5/.claude/worktrees/ws-c-mfiv`, `agent/ws-c-mfiv` | the B1 plan's files | F2 merged, for B1-3 onward | done; #46 (`2fbec38`), #47 (`d08621c`), #48 (`bbf603f`) merged |
+| WS-D | Read mixed-schema scopes by name in the store; refuse nulls in required columns (R241) | `vol-lab-store-fix`, `agent/store-union-by-name` | `src/volab/store.py` and its tests | none | done; #44 merged (`ff33ca1`) |
