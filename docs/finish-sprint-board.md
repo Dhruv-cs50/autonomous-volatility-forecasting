@@ -66,6 +66,16 @@ Branch `agent/audit-fixes`, worktree `vol-lab-phase5/.claude/worktrees/audit-fix
 | F5-03 | Refuse empty or non-finite vendor responses before they are archived | implementer | none | refusal tests; zero false refusals over every committed payload | built (`d84e9d1`), 39/39 payloads pass; merged in #49 (`fb17b21`) |
 | F5-04 | MFIV K0 from strikes with both quotes; test the K0 correction term | implementer | none | one-sided-K0 and off-strike-forward tests; mutant check | built (`138c712`, `f58d36b`: parity fill); merged in #49 (`fb17b21`). Stored MFIV not re-derived |
 
+## Sprint F6: daily-run decisions (2026-12-28)
+
+Branch `agent/daily-decisions`; F6-01 in worktree `.claude/worktrees/daily-cache` (branch `agent/daily-cache`), F6-02 in `.claude/worktrees/daily-champion` (branch `agent/daily-champion`). Dhruv chose all three recommended options 2026-12-28. File sets are disjoint: F6-01 owns `src/volab/ingest/__init__.py`, `.gitignore`, `tests/test_ingest_archive.py`; F6-02 owns `src/volab/daily/champion.py`, `src/volab/leaderboard/__init__.py`, `tests/test_daily_forecast.py` (champion tests). Decision log entry (R243) and this board are the master's.
+
+| id | story | role | depends on | acceptance | state |
+|---|---|---|---|---|---|
+| F6-01 | VIX/FRED daily cache, not in git: when the month's committed slot is taken, fetch anyway and keep the body in gitignored `data/live_payloads/`; `build_raw` replays both trees oldest-first, so committed vintages still own every session they carry | implementer | none | taken-month fetch lands in the cache, not the archive; identical body skipped; replay with and without cache gives identical rows for every session the committed archive carries; `git check-ignore` holds for the cache | in progress |
+| F6-02 | Pseudo-champion from dev-window runs only (`last_origin <= dev_end`, audit 5) and never a contestant with no live input (`har_rv_mfiv`) | implementer | none | holdout-scored run ignored; MFIV winner passed over for next rank; ties and empty cases still raise | in progress |
+| F6-03 | Integrate, R243, full local CI, PR | master | F6-01, F6-02 | CI green; ledgers' md5 unchanged | todo |
+
 ## Sprint F3: drafts for the user
 
 | id | story | role | state |
