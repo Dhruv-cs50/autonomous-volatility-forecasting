@@ -268,6 +268,17 @@ def test_fetch_exits_zero_when_every_fetch_succeeds(
     assert "nasdaq_bars/SPY: archived 20260105T120000Z.json.gz" in _lines(capsys)
 
 
+def test_fetch_says_cached_for_a_body_written_to_the_live_cache(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A taken month's body goes to the gitignored cache, and the line must not claim git has it."""
+    _install_fetch(monkeypatch, result=Path("data/live_payloads/cboe_vix/VIX/x.csv.gz"))
+
+    assert cli.main(["fetch"]) == 0
+
+    assert "nasdaq_bars/SPY: cached x.csv.gz" in _lines(capsys)
+
+
 def test_fetch_exits_zero_and_says_so_when_there_is_nothing_new(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

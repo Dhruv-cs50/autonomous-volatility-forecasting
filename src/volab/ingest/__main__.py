@@ -26,7 +26,13 @@ from collections.abc import Sequence
 from volab.config import Settings, load_settings
 from volab.errors import DatasetNotFound, VolabError
 from volab.features.build import MFIV_SERIES, RATE_SERIES
-from volab.ingest import DERIVED_SOURCES, SOURCES, build_raw, fetch_source
+from volab.ingest import (
+    DERIVED_SOURCES,
+    LIVE_PAYLOAD_DIRECTORY,
+    SOURCES,
+    build_raw,
+    fetch_source,
+)
 from volab.ingest.curate import curate_bars, curate_fred, curate_vix
 from volab.store import read_limit
 
@@ -147,7 +153,11 @@ def _fetch(settings: Settings, only: str | None) -> int:
                 failures += 1
                 print(f"  {source}/{symbol}: FAILED {type(exc).__name__}: {exc}")
                 continue
-            print(f"  {source}/{symbol}: {'archived ' + path.name if path else 'nothing new'}")
+            if path is None:
+                print(f"  {source}/{symbol}: nothing new")
+            else:
+                verb = "cached" if LIVE_PAYLOAD_DIRECTORY in path.parts else "archived"
+                print(f"  {source}/{symbol}: {verb} {path.name}")
     return failures
 
 
