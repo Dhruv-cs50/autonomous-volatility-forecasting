@@ -72,9 +72,9 @@ Branch `agent/daily-decisions`; F6-01 in worktree `.claude/worktrees/daily-cache
 
 | id | story | role | depends on | acceptance | state |
 |---|---|---|---|---|---|
-| F6-01 | VIX/FRED daily cache, not in git: when the month's committed slot is taken, fetch anyway and keep the body in gitignored `data/live_payloads/`; `build_raw` replays both trees oldest-first, so committed vintages still own every session they carry | implementer | none | taken-month fetch lands in the cache, not the archive; identical body skipped; replay with and without cache gives identical rows for every session the committed archive carries; `git check-ignore` holds for the cache | in progress |
-| F6-02 | Pseudo-champion from dev-window runs only (`last_origin <= dev_end`, audit 5) and never a contestant with no live input (`har_rv_mfiv`) | implementer | none | holdout-scored run ignored; MFIV winner passed over for next rank; ties and empty cases still raise | in progress |
-| F6-03 | Integrate, R243, full local CI, PR | master | F6-01, F6-02 | CI green; ledgers' md5 unchanged | todo |
+| F6-01 | VIX/FRED daily cache, not in git: when the month's committed slot is taken, fetch anyway and keep the body in gitignored `data/live_payloads/`; `build_raw` replays both trees oldest-first, so committed vintages still own every session they carry | implementer | none | taken-month fetch lands in the cache, not the archive; identical body skipped; replay with and without cache gives identical rows for every session the committed archive carries; `git check-ignore` holds for the cache | built (`52614a2`; CLI says "cached": `ac86f71`), merged into the branch (`583e753`) |
+| F6-02 | Pseudo-champion from dev-window runs only (`last_origin <= dev_end`, audit 5) and never a contestant with no live input (`har_rv_mfiv`) | implementer | none | holdout-scored run ignored; MFIV winner passed over for next rank; ties and empty cases still raise | built (`14738f5`; forecast heading `abda373`), merged into the branch (`491bc02`). Five of 12 picks change: h1 ×3 to `egarch11_skewt`, SPY/IWM h5 to `har_rv_iv_own` |
+| F6-03 | Integrate, R243, full local CI, PR | master | F6-01, F6-02 | CI green; ledgers' md5 unchanged | local CI green 2026-12-28: 3389 passed, 0 skipped; ledgers' md5 unchanged. R243 (`e11b3f0`, `43dadfa`). PR open |
 
 ## Sprint F3: drafts for the user
 
