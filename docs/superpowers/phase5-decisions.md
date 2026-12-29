@@ -2346,12 +2346,15 @@ month for these full-history sources, so the repo does not grow by about 194 MB 
 month's slot is taken, `fetch_source` now fetches anyway. It runs the same parse and value checks,
 and writes the body to `data/live_payloads/<source>/<symbol>/`. That folder is under `data/**`,
 so git ignores it, as it does the derived MFIV folder (R270). `build_raw` replays both trees
-oldest-first by stamp, so a committed vintage still owns every session it carries. The cache only
-adds sessions newer than the committed archive, and every one of those is after `dev_end`, so no
-research number can depend on it. The cache is local: a fresh clone forecasts mid-month only after
-its own fetch. A FRED revision that lands between monthly vintages is taken from the first body
-that carried the session, which can differ between machines. Only post-`dev_end` daily rows are
-affected.
+oldest-first by stamp, and the earliest stamp to carry a session owns it. So a cache body from late
+January owns the sessions it carries ahead of February's committed payload, and raw is immutable,
+so that holds on this machine even after February lands. A fresh clone gets those sessions from
+February's committed payload instead. The two differ only if the vendor revised a value in
+between: VIX does not revise, and FRED rarely does. Every session the cache can own is after the
+committed archive's newest payload and so after `dev_end`, so no research number can depend on it.
+The cache is local: a fresh clone forecasts mid-month only after its own fetch. Each VIX and FRED
+series is now fetched every day, so a vendor outage mid-month now fails the ingest stage. Before,
+a taken month made no request at all.
 
 **(b) MFIV: left out of the live pick.** The option mirror ends in 2025-12, so `har_rv_mfiv` can
 never forecast a live day. `daily/champion.py` names it in `NO_LIVE_INPUT`. The run is chosen first,
