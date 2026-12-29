@@ -319,22 +319,95 @@ def test_fetch_source_still_archives_an_empty_dividends_body(synthetic_store) ->
     assert path is not None
 
 
-def test_fetch_source_skips_a_taken_month_without_fetching(synthetic_store) -> None:
+_VIX = (FIXTURES / "cboe_vix.csv").read_bytes()
+# A later same-month VIX body: 2023-06-20 revised, and 2023-06-21 added.
+_VIX_LATER = _VIX.replace(b"14.350000", b"99.000000") + b"06/21/2023,15,15,15,15.5\r\n"
+
+
+def _gz(store, tree: str) -> list[Path]:
+    return sorted((store.settings.storage_root / tree).rglob("*.gz"))
+
+
+def test_fetch_source_caches_a_taken_month_outside_the_archive(synthetic_store) -> None:
+    """A taken month still fetches, so the daily job has fresh rows; git keeps one a month."""
+    _seed(synthetic_store, "cboe_vix.csv", source="cboe_vix", symbol="VIX", at=JAN)
+    committed = _gz(synthetic_store, "vendor_payloads")
+
+    path = fetch_source(
+        "cboe_vix",
+        "VIX",
+        transport=lambda url: _VIX_LATER,
+        fetched_at=JAN_LATER,
+        settings=synthetic_store.settings,
+    )
+
+    assert path is not None
+    live = synthetic_store.settings.storage_root / "live_payloads" / "cboe_vix" / "VIX"
+    assert path.parent == live
+    assert gzip.decompress(path.read_bytes()) == _VIX_LATER
+    assert path.with_suffix("").with_suffix(".meta.json").is_file()
+    assert _gz(synthetic_store, "vendor_payloads") == committed, "the committed month is untouched"
+
+
+def test_fetch_source_caches_nothing_for_a_body_already_held(synthetic_store) -> None:
     _seed(synthetic_store, "cboe_vix.csv", source="cboe_vix", symbol="VIX", at=JAN)
 
-    def must_not_be_called(url: str) -> bytes:
-        raise AssertionError("fetched a month that was already archived")
+    def fetch(body: bytes, at: dt.datetime) -> Path | None:
+        return fetch_source(
+            "cboe_vix",
+            "VIX",
+            transport=lambda url: body,
+            fetched_at=at,
+            settings=synthetic_store.settings,
+        )
 
-    assert (
+    assert fetch(_VIX, JAN + dt.timedelta(days=1)) is None, "identical to the committed payload"
+    assert fetch(_VIX_LATER, JAN_LATER) is not None
+    assert fetch(_VIX_LATER, JAN_LATER + dt.timedelta(days=1)) is None, "identical to the cache"
+    assert len(_gz(synthetic_store, "live_payloads")) == 1
+    assert len(_gz(synthetic_store, "vendor_payloads")) == 1
+
+
+def test_fetch_source_refuses_a_bad_body_for_a_taken_month(synthetic_store) -> None:
+    _seed(synthetic_store, "cboe_vix.csv", source="cboe_vix", symbol="VIX", at=JAN)
+
+    with pytest.raises(ParseRefused):
         fetch_source(
             "cboe_vix",
             "VIX",
-            transport=must_not_be_called,
+            transport=lambda url: b"DATE,OPEN,HIGH,LOW,CLOSE\r\n",
             fetched_at=JAN_LATER,
             settings=synthetic_store.settings,
         )
-        is None
+
+    assert _gz(synthetic_store, "live_payloads") == []
+    assert len(_gz(synthetic_store, "vendor_payloads")) == 1
+
+
+def test_build_raw_lets_the_cache_add_only_sessions_the_archive_lacks(synthetic_store) -> None:
+    """The committed vintage is older, so it owns every session it carries, revised or not."""
+    _seed(synthetic_store, "cboe_vix.csv", source="cboe_vix", symbol="VIX", at=JAN)
+    fetch_source(
+        "cboe_vix",
+        "VIX",
+        transport=lambda url: _VIX_LATER,
+        fetched_at=JAN_LATER,
+        settings=synthetic_store.settings,
     )
+
+    written = build_raw("cboe_vix", symbols=["VIX"], settings=synthetic_store.settings)
+
+    assert written == 4
+    frame = load_panel(
+        "cboe_vix",
+        symbols=["VIX"],
+        end=dt.date(2023, 6, 21),
+        tier=Tier.RAW,
+        settings=synthetic_store.settings,
+    )
+    close = {row.as_of.date(): float(row.close) for row in frame.itertuples()}
+    assert close[dt.date(2023, 6, 20)] == 14.35, "the committed payload's value, not the cache's"
+    assert close[dt.date(2023, 6, 21)] == 15.5, "a session only the cache carries"
 
 
 def test_build_raw_later_vintage_adds_only_sessions_the_earlier_one_lacked(

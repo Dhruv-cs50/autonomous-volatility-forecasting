@@ -9,7 +9,11 @@ Three stages, deliberately separate:
    sidecar recording its provenance. This tree is committed, because Nasdaq's endpoint serves
    only a trailing ten-year window and a session that falls out of it cannot be refetched at
    any price. The archive is therefore the only thing that makes a rebuild possible.
-3. **build_raw** -- replays archived payloads into raw Parquet through ``store.write_raw``.
+   A source in ``ARCHIVE_MONTHLY`` keeps one committed payload a month. A later fetch in a taken
+   month lands in ``data/live_payloads/<source>/<symbol>/`` instead: the same files, gitignored,
+   so the daily job has fresh rows mid-month without a daily vintage in git. The cache is
+   local-only, so a fresh clone forecasts mid-month only after its own fetch.
+3. **build_raw** -- replays payloads from both trees into raw Parquet through ``store.write_raw``.
 
 Nothing here imports pyarrow or duckdb. Writes go through the store, which is the only module
 permitted to touch Parquet, and the import ratchet fails the build if that ever stops being true.
@@ -48,6 +52,7 @@ __all__ = [
     "ARCHIVE_MONTHLY",
     "DERIVED_SOURCES",
     "INGEST_FLOOR",
+    "LIVE_PAYLOAD_DIRECTORY",
     "PAYLOAD_DIRECTORY",
     "SOURCES",
     "Transport",
@@ -65,10 +70,12 @@ INGEST_FLOOR: dt.date = dt.date(2016, 7, 1)
 
 # Sources that serve their FULL history on every request. One payload subsumes every earlier
 # one, so archiving each daily fetch would add ~194 MB a year of almost entirely redundant data.
-# At most one payload per series per calendar month, which still leaves a monthly vintage trail.
+# At most one committed payload per series per calendar month, which still leaves a monthly
+# vintage trail. Later fetches that month go to the gitignored LIVE_PAYLOAD_DIRECTORY, local-only.
 ARCHIVE_MONTHLY: frozenset[str] = frozenset({"cboe_vix", "fred"})
 
 PAYLOAD_DIRECTORY = "vendor_payloads"
+LIVE_PAYLOAD_DIRECTORY = "live_payloads"
 _STAMP = "%Y%m%dT%H%M%SZ"
 
 # ``option_mfiv`` is derived, not fetched: ``tools/option_mirror.py derive`` archives it, under a
@@ -82,10 +89,12 @@ DERIVED_SOURCES: frozenset[str] = frozenset({"option_mfiv"})
 _VALUE_COLUMN: dict[str, str] = {"nasdaq_bars": "close", "cboe_vix": "close", "fred": "value"}
 
 
-def _payload_root(settings: Settings, source: str, symbol: str) -> Path:
+def _payload_root(
+    settings: Settings, source: str, symbol: str, tree: str = PAYLOAD_DIRECTORY
+) -> Path:
     return (
         settings.storage_root
-        / PAYLOAD_DIRECTORY
+        / tree
         / validate_segment("source", source)
         / validate_segment("symbol", symbol)
     )
@@ -108,16 +117,27 @@ def monthly_slot_taken(
     return any(entry.name.startswith(prefix) for entry in directory.glob("*.gz"))
 
 
-def _latest_payload(settings: Settings, source: str, symbol: str) -> Path | None:
-    """The most recently stamped payload already archived for this source and symbol."""
-    directory = _payload_root(settings, source, symbol)
-    if not directory.is_dir():
-        return None
-    existing = sorted(directory.glob("*.gz"))
-    return existing[-1] if existing else None
+def _payloads(settings: Settings, source: str, symbol: str, *trees: str) -> list[Path]:
+    """Every payload held under ``trees`` for this source and symbol, oldest stamp first.
+
+    Sorted by file name, which is the stamp; the sort is stable, so on a tie the tree listed
+    first comes first.
+    """
+    found: list[Path] = []
+    for tree in trees:
+        directory = _payload_root(settings, source, symbol, tree)
+        if directory.is_dir():
+            found.extend(sorted(directory.glob("*.gz")))
+    return sorted(found, key=lambda path: path.name)
 
 
-def body_already_archived(settings: Settings, source: str, symbol: str, body: bytes) -> bool:
+def body_already_archived(
+    settings: Settings,
+    source: str,
+    symbol: str,
+    body: bytes,
+    trees: tuple[str, ...] = (PAYLOAD_DIRECTORY,),
+) -> bool:
     """Whether ``body`` is byte-identical to the newest payload already held.
 
     A trailing-window source is archived on every fetch, because each payload holds sessions
@@ -126,10 +146,8 @@ def body_already_archived(settings: Settings, source: str, symbol: str, body: by
     buys nothing. Compared by content rather than by date so the rule needs no per-source
     calendar: a genuinely new window has different bytes.
     """
-    latest = _latest_payload(settings, source, symbol)
-    if latest is None:
-        return False
-    return gzip.decompress(latest.read_bytes()) == body
+    existing = _payloads(settings, source, symbol, *trees)
+    return bool(existing) and gzip.decompress(existing[-1].read_bytes()) == body
 
 
 def _atomic_write(path: Path, data: bytes) -> None:
@@ -164,6 +182,7 @@ def archive_payload(
     extension: str,
     source_url: str,
     settings: Settings | None = None,
+    live: bool = False,
 ) -> Path | None:
     """Store ``body`` untouched and return its path, or ``None`` if this month already has one.
 
@@ -174,17 +193,22 @@ def archive_payload(
     Returns ``None`` when there is nothing new to store: a source in ``ARCHIVE_MONTHLY`` whose
     month is already taken, or a body byte-identical to the newest payload already held. Refuses
     to rewrite an existing payload: the archive is append-only.
+
+    ``live=True`` writes to the gitignored ``LIVE_PAYLOAD_DIRECTORY`` instead, with no monthly
+    limit, and skips a body identical to the newest payload in either tree. ``fetch_source``
+    uses it for a monthly source whose month is taken.
     """
     if fetched_at.tzinfo is None:
         raise ValueError(f"fetched_at must be timezone-aware, got {fetched_at!r}")
     resolved = load_settings() if settings is None else settings
     stamp = fetched_at.astimezone(dt.UTC)
-    if monthly_slot_taken(resolved, source, symbol, stamp):
+    trees = (PAYLOAD_DIRECTORY, LIVE_PAYLOAD_DIRECTORY) if live else (PAYLOAD_DIRECTORY,)
+    if not live and monthly_slot_taken(resolved, source, symbol, stamp):
         return None
-    if body_already_archived(resolved, source, symbol, body):
+    if body_already_archived(resolved, source, symbol, body, trees):
         return None
 
-    directory = _payload_root(resolved, source, symbol)
+    directory = _payload_root(resolved, source, symbol, trees[-1])
     path = directory / f"{stamp.strftime(_STAMP)}.{extension}.gz"
     if path.exists():
         raise RawOverwrite(
@@ -279,22 +303,23 @@ def fetch_source(
 ) -> Path | None:
     """Fetch one source and symbol and archive the response. Returns the payload path.
 
+    A monthly source whose month is taken still fetches, and the body goes to the gitignored
+    live cache rather than the committed archive, so the daily job has fresh rows mid-month.
+
     Deliberately does not write Parquet: ``build_raw`` does that, from the archive, so a parse
     change never requires refetching data the vendor may no longer serve.
     """
     resolved = load_settings() if settings is None else settings
     stamp = dt.datetime.now(dt.UTC) if fetched_at is None else fetched_at
-    # Before fetching, not after: a monthly source serves its whole history on every request, so
-    # a skipped month must not download megabytes in order to discard them.
-    if monthly_slot_taken(resolved, source, symbol, stamp):
-        return None
+    live = monthly_slot_taken(resolved, source, symbol, stamp)
     url = _url_for(source, symbol, end=stamp.date())
     body = transport(url)
     # Parsed before it is archived, and the result discarded. The archive is append-only and
     # committed, so an error page or a truncated response would be permanent -- and because
     # build_raw replays every payload for a symbol, one unparseable body would abort that replay
     # for good, taking every later valid payload with it. For a monthly source it would occupy
-    # the month's slot as well. This check is what stops a bad response poisoning the archive.
+    # the month's slot as well, and a cached one would break the live replay the same way. This
+    # check is what stops a bad response poisoning the archive.
     #
     # Whatever the parser raises becomes ParseRefused, chained to the original: a body can break a
     # parser as a KeyError or an AttributeError as readily as a ValueError, and all of them mean
@@ -325,6 +350,7 @@ def fetch_source(
         extension=extension,
         source_url=url,
         settings=resolved,
+        live=live,
     )
 
 
@@ -335,7 +361,7 @@ def build_raw(
     since: dt.date = INGEST_FLOOR,
     settings: Settings | None = None,
 ) -> int:
-    """Replay archived payloads into raw Parquet. Returns the number of partitions written.
+    """Replay archived and cached payloads into raw Parquet. Returns the partitions written.
 
     Reads the archive and writes through the store. It takes no transport and has no path to
     one: replay never touches the network, which is what lets a parse change be re-applied to
@@ -344,12 +370,11 @@ def build_raw(
     resolved = load_settings() if settings is None else settings
     written = 0
     for symbol in symbols:
-        directory = _payload_root(resolved, source, symbol)
-        if not directory.is_dir():
-            continue
-        # Oldest payload first, so the earliest vintage to carry a session owns its partition and
-        # later payloads only contribute sessions the earlier ones did not have.
-        for payload in sorted(directory.glob("*.gz")):
+        # Oldest payload first across both trees, so the earliest vintage to carry a session owns
+        # its partition and later payloads -- cached ones included -- only contribute sessions the
+        # earlier ones did not have.
+        trees = (PAYLOAD_DIRECTORY, LIVE_PAYLOAD_DIRECTORY)
+        for payload in _payloads(resolved, source, symbol, *trees):
             fetched_at = dt.datetime.strptime(payload.name.split(".")[0], _STAMP).replace(
                 tzinfo=dt.UTC
             )
