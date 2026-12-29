@@ -47,6 +47,8 @@ __pycache__/
 # that stays out of git, so they stay out too. The manifest says how to rebuild them. After the
 # exception above on purpose: the later rule wins.
 data/vendor_payloads/option_mfiv/
+# data/live_payloads/ stays untracked under data/** on purpose (F6-01, 2026-12-28): the daily
+# VIX/FRED fetches of a month whose committed slot is taken. Local-only; git keeps one a month.
 
 # Editor and OS droppings. Listed because the archive exception above means `git add -A` in this
 # repo is no longer harmless -- data/vendor_payloads is tracked, so a stray .DS_Store alongside it
