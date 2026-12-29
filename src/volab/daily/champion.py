@@ -28,11 +28,19 @@ of ``arch``). The rule is this module's own choice and is written down so it can
   champion (``docs/holdout-preregistration.md`` section 3). That rule also restricts to the 10%
   confidence set at SPY h=1; the pseudo-champion does not read the comparison ledger and takes
   the lowest QLIKE of the run, which is a weaker, plainly dev-only selection;
-- **the run is the latest** one the ledger holds for the symbol and horizon, by its ``at``. Runs
-  are never ranked against each other (R86): a baseline run and a shootout run are different
-  experiments, and this ledger holds several per configuration;
+- **only dev-window runs elect**: a trial counts only if its ``last_origin`` is on or before
+  ``dev_end`` (``load_settings().splits``), and a line with no ``last_origin`` does not count. The
+  holdout-scoring run of 2026-12-14 is therefore never a champion's source (decided by the user,
+  2026-12-28);
+- **the run is the latest** dev-window one the ledger holds for the symbol and horizon, by its
+  ``at``. Runs are never ranked against each other (R86): a baseline run and a shootout run are
+  different experiments, and this ledger holds several per configuration;
+- **a contestant with no live input cannot win** (``NO_LIVE_INPUT``). It is dropped from the
+  chosen run before ranking, so it never changes which run is chosen, only who in it may win
+  (decided by the user, 2026-12-28);
 - **first place must be unique**. A tie, an empty ledger, a symbol or horizon the ledger does not
-  hold, two runs at the same latest instant, or a run with no defined QLIKE each raise
+  hold, no dev-window run, two runs at the same latest instant, or a run with no defined QLIKE
+  among the contestants left after the drop each raise
   ``NoChampionError`` with the reason. An arbitrary pick is never made.
 
 The champion does not depend on the forecast date: the ledger is not indexed by one.
@@ -44,6 +52,7 @@ import datetime as dt
 from dataclasses import dataclass
 from pathlib import Path
 
+from volab.config import load_settings
 from volab.errors import VolabError
 from volab.leaderboard import TrialLine, ranked_trials, read_trials
 from volab.models.base import Cohort, Model
@@ -54,6 +63,9 @@ PSEUDO_KIND = "pseudo"
 
 # The loss the registered champion is chosen on (pre-registration, section 3).
 CHAMPION_LOSS = "qlike"
+
+# Contestants the daily job cannot feed: option-implied variance (MFIV) has no source past 2025.
+NO_LIVE_INPUT = frozenset({"har_rv_mfiv"})
 
 # What makes up a champion's definition besides the configuration: the code and settings a forecast
 # is computed from. Directories are hashed whole, not file by file, and walked at call time.
@@ -114,11 +126,14 @@ class PseudoChampion:
 
 
 def pseudo_champion(root: Path, symbol: str, horizon: int) -> PseudoChampion:
-    """The lowest-QLIKE contestant of the latest ledger run for ``symbol`` at ``horizon``.
+    """The lowest-QLIKE live-fed model of the latest dev-window run for ``symbol`` at ``horizon``.
 
-    ``root`` is the repository root holding ``data/``. Raises ``NoChampionError`` rather than pick
-    when the ledger is empty, does not cover the configuration, holds no QLIKE for it, has two
-    runs at its latest instant, has no defined QLIKE in the run, or has a tie for first.
+    ``root`` is the repository root holding ``data/``. Only trials whose ``last_origin`` is on or
+    before ``dev_end`` are read; the latest of those runs is chosen, then ``NO_LIVE_INPUT`` models
+    are dropped from it and the rest ranked. Raises ``NoChampionError`` rather than pick when the
+    ledger is empty, does not cover the configuration, holds no QLIKE for it, holds no dev-window
+    run, has two runs at its latest instant, has no defined QLIKE left in the run, or has a tie
+    for first.
     """
     trials, _ = read_trials(root)
     if not trials:
@@ -129,6 +144,17 @@ def pseudo_champion(root: Path, symbol: str, horizon: int) -> PseudoChampion:
     scored = [t for t in covered if t.loss == CHAMPION_LOSS]
     if not scored:
         raise NoChampionError(f"the ledger holds no {CHAMPION_LOSS} trial for {symbol} h{horizon}")
+    dev_end = load_settings().splits.dev_end
+    scored = [
+        t
+        for t in scored
+        if t.last_origin is not None and dt.date.fromisoformat(t.last_origin) <= dev_end
+    ]
+    if not scored:
+        raise NoChampionError(
+            f"no {CHAMPION_LOSS} run for {symbol} h{horizon} lies in the dev window "
+            f"(last_origin on or before dev_end {dev_end})"
+        )
     latest = max(dt.datetime.fromisoformat(t.at) for t in scored)
     runs = {t.run for t in scored if dt.datetime.fromisoformat(t.at) == latest}
     if len(runs) > 1:
@@ -137,7 +163,7 @@ def pseudo_champion(root: Path, symbol: str, horizon: int) -> PseudoChampion:
             f"({sorted(run[2] for run in runs)}), and runs are never ranked against each other"
         )
     (run,) = runs
-    ranked = ranked_trials([t for t in scored if t.run == run])
+    ranked = ranked_trials([t for t in scored if t.run == run and t.model not in NO_LIVE_INPUT])
     first: list[TrialLine] = [t for rank, t in ranked if rank == "1"]
     if not first:
         raise NoChampionError(

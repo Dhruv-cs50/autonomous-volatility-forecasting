@@ -440,6 +440,7 @@ def _trial(
     at: str = "2026-10-28T08:00:00+00:00",
     sha: str = "f" * 40,
     cohort: str = "phase2-shootout",
+    last_origin: str = "2025-11-25",
 ) -> dict[str, object]:
     return {
         "at": at,
@@ -452,6 +453,7 @@ def _trial(
         "loss": loss,
         "origins": 245,
         "value": value,
+        "last_origin": last_origin,
     }
 
 
@@ -565,6 +567,82 @@ def test_a_run_with_no_defined_loss_has_no_champion(tmp_path: Path) -> None:
         pseudo_champion(tmp_path, "SPY", 1)
 
 
+def _dev_end() -> dt.date:
+    return load_settings().splits.dev_end
+
+
+def test_a_run_past_dev_end_is_ignored_and_the_newest_dev_window_run_elects(
+    tmp_path: Path,
+) -> None:
+    past = (_dev_end() + dt.timedelta(days=1)).isoformat()
+    on = _dev_end().isoformat()
+    newest = "2026-12-14T22:31:36+00:00"
+    _ledger(
+        tmp_path,
+        [
+            _trial("holdout_best", -9.9, at=newest, sha="2" * 40, last_origin=past),
+            _trial("holdout_other", -7.0, at=newest, sha="2" * 40, last_origin=past),
+            _trial("dev_best", -8.0, last_origin=on),
+            _trial("dev_other", -7.0, last_origin=on),
+        ],
+    )
+
+    champion = pseudo_champion(tmp_path, "SPY", 1)
+
+    assert (champion.model, champion.run_at) == ("dev_best", "2026-10-28T08:00:00+00:00")
+
+
+def test_a_ledger_with_only_runs_past_dev_end_has_no_champion(tmp_path: Path) -> None:
+    past = (_dev_end() + dt.timedelta(days=1)).isoformat()
+    _ledger(tmp_path, [_trial("a", -8.0, last_origin=past), _trial("b", -7.0, last_origin=past)])
+
+    with pytest.raises(NoChampionError, match=f"dev window.*{_dev_end()}"):
+        pseudo_champion(tmp_path, "SPY", 1)
+
+
+def test_a_line_with_no_last_origin_is_not_counted_as_dev_window(tmp_path: Path) -> None:
+    row = _trial("a", -8.0)
+    del row["last_origin"]
+    _ledger(tmp_path, [row])
+
+    with pytest.raises(NoChampionError, match="dev window"):
+        pseudo_champion(tmp_path, "SPY", 1)
+
+
+def test_a_contestant_with_no_live_input_is_passed_over_for_the_next_in_its_run(
+    tmp_path: Path,
+) -> None:
+    _ledger(
+        tmp_path,
+        [_trial("har_rv_mfiv", -9.0), _trial("second", -8.0), _trial("third", -7.0)],
+    )
+
+    champion = pseudo_champion(tmp_path, "SPY", 1)
+
+    assert (champion.model, champion.value) == ("second", -8.0)
+
+
+def test_dropping_a_no_live_input_contestant_does_not_change_the_run(tmp_path: Path) -> None:
+    old = "2026-10-23T04:00:00+00:00"
+    _ledger(
+        tmp_path,
+        [_trial("old_best", -9.9, at=old, sha="1" * 40), _trial("har_rv_mfiv", -8.0)],
+    )
+
+    with pytest.raises(NoChampionError, match="no model has a defined qlike"):
+        pseudo_champion(tmp_path, "SPY", 1)
+
+
+def test_a_tie_for_first_after_the_no_live_input_drop_is_refused(tmp_path: Path) -> None:
+    _ledger(
+        tmp_path,
+        [_trial("har_rv_mfiv", -9.0), _trial("a", -8.0), _trial("b", -8.0), _trial("c", -7.0)],
+    )
+
+    with pytest.raises(NoChampionError, match=r"tie for first.*\['a', 'b'\]"):
+        pseudo_champion(tmp_path, "SPY", 1)
+
+
 def test_the_champion_does_not_come_from_a_literal() -> None:
     tree = ast.parse(Path(forecast.__file__).with_name("champion.py").read_text(encoding="utf-8"))
     models = {"har_levels", "har_semilog", "random_walk", "garch11_skewt", "gjr11_skewt"}
@@ -579,6 +657,8 @@ def test_the_committed_ledger_yields_the_model_with_the_lowest_stored_qlike() ->
         json.loads(line)
         for line in (_REPO_ROOT / "data" / "trials.jsonl").read_text(encoding="utf-8").splitlines()
     ]
+    dev_end = load_settings().splits.dev_end.isoformat()
+    rows = [r for r in rows if r["last_origin"] <= dev_end]
     latest = max(r["at"] for r in rows if r["symbol"] == "SPY" and r["horizon"] == 1)
     run = [
         r
