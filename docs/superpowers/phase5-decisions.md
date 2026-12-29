@@ -2335,3 +2335,35 @@ until Dhruv decides these three:
   2026-12-14 holdout-scoring run.
 
 No ingest, features, daily or forecast run was made against the repository's data.
+
+## R243 — the daily job's three open decisions: a local VIX/FRED cache, no MFIV in the live pick, dev-window champions only
+
+**Dhruv's decision, 2026-12-28, on the three blockers R242 left open.** He took the recommended
+option for each.
+
+**(a) VIX and FRED: a daily cache, not in git.** The committed archive still keeps one payload a
+month for these full-history sources, so the repo does not grow by about 194 MB a year. When the
+month's slot is taken, `fetch_source` now fetches anyway. It runs the same parse and value checks,
+and writes the body to `data/live_payloads/<source>/<symbol>/`. That folder is under `data/**`,
+so git ignores it, as it does the derived MFIV folder (R270). `build_raw` replays both trees
+oldest-first by stamp, so a committed vintage still owns every session it carries. The cache only
+adds sessions newer than the committed archive, and every one of those is after `dev_end`, so no
+research number can depend on it. The cache is local: a fresh clone forecasts mid-month only after
+its own fetch. A FRED revision that lands between monthly vintages is taken from the first body
+that carried the session, which can differ between machines. Only post-`dev_end` daily rows are
+affected.
+
+**(b) MFIV: left out of the live pick.** The option mirror ends in 2025-12, so `har_rv_mfiv` can
+never forecast a live day. `daily/champion.py` names it in `NO_LIVE_INPUT`. The run is chosen first,
+then those contestants are dropped from it, and the rest are ranked with the leaderboard's own
+`ranked_trials`. So SPY h5 and IWM h5 forecast with the best model of the same run that needs no
+MFIV.
+
+**(c) Champions come from dev-window runs only.** `pseudo_champion` now considers only trials whose
+`last_origin` is on or before `dev_end`. The 2026-12-14 holdout-scoring runs can no longer pick a
+daily model, which is what the module's docstring always promised (audit finding 5). The latest
+dev-window run still wins, so a new research run still changes the champion. That run is a trial
+the user ordered, and its line says so.
+
+No fetch, ingest, features, daily or forecast run was made against the repository's data for this
+change.
