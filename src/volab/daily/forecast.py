@@ -7,13 +7,13 @@ definition. The hash is there *as well as* the sha so that a dirty tree is still
 sha alone names a commit whose contents are not what ran.
 
 **No count from this file is a reported number.** It is gitignored (``data/**`` already is, and no
-exception was added for it), and it has to be: the champion on these lines is a *pseudo*-champion
--- the latest ledger run's winner, labelled ``kind="pseudo"`` rather than the registered one (R158
-Q2), before the reveal and after it -- and a tracked file would put unregistered numbers into git.
-The reported counts remain the trial and comparison ledgers, and **this module writes nothing
-else**: not those two, and not the evaluators' decision sink. Three tests pin that: no code
-string names one of the three files, a write creates no file but this one, and a run with the
-ledger writer replaced by a tripwire leaves every ledger byte-identical.
+exception was added for it), and it has to be: the champion on these lines is a *pseudo*-champion --
+the latest dev-window ledger run's winner, labelled ``kind="pseudo"`` rather than the registered one
+(R158 Q2), before the reveal and after it -- and a tracked file would put unregistered numbers into
+git. The reported counts remain the trial and comparison ledgers, and **this module writes nothing
+else**: not those two, and not the evaluators' decision sink. Three tests pin that: no code string
+names one of the three files, a write creates no file but this one, and a run with the ledger writer
+replaced by a tripwire leaves every ledger byte-identical.
 
 **One line per day per configuration is enforced here, not hoped for.** A configuration is
 ``(as_of, symbol, horizon)``. ``append_forecasts`` refuses a batch that repeats a key, or that
@@ -35,12 +35,12 @@ the numbers (R70). The ``run`` verb passes the instant it took for its own start
 configured ``Splits`` (``Splits.region_of``), and a copy stored on the line could only go stale
 if ``holdout_end`` later moves, while adding a settings dependency to a writer that needs none.
 
-**The champion is a pseudo-champion, and the stage says so.** ``volab.daily.champion`` derives
-it from the trial ledger through the leaderboard: the winner of the latest ledger run for the
-configuration, which is not always a dev-window run (the h1 champions come from the 2026-12-14
-holdout-scoring run). ``pseudo_fingerprint`` fingerprints it with ``kind="pseudo"`` and has no
-parameter to say otherwise. ``main`` prints each configuration's champion under a heading that
-calls it the latest ledger run's winner and not the registered champion.
+**The champion is a pseudo-champion, and the stage says so.** ``volab.daily.champion`` derives it
+from the trial ledger through the leaderboard: the winner of the latest dev-window ledger run for
+the configuration, among contestants the daily job can feed (R243). ``pseudo_fingerprint``
+fingerprints it with ``kind="pseudo"`` and has no parameter to say otherwise. ``main`` prints each
+configuration's champion under a heading that calls it the latest dev-window run's winner and not
+the registered champion.
 
 **``main`` fits each champion and writes its line.** For every configuration it derives the
 pseudo-champion, finds the model the ledger names (``champion_model``), reads the panel and the
@@ -501,8 +501,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     already = _existing_keys(log)
     print(f"as_of {arguments.as_of}")
     print(
-        "PSEUDO-CHAMPION: each model below is the winner of the latest ledger run for its "
-        "configuration, NOT the registered champion"
+        "PSEUDO-CHAMPION: each model below is the winner of the latest dev-window ledger run for "
+        "its configuration, among contestants with a live input, NOT the registered champion"
     )
     panels: dict[str, pd.DataFrame | ForecastRefused] = {}
     lines: list[ForecastLine] = []
