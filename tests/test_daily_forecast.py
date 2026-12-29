@@ -1117,7 +1117,7 @@ def test_main_fits_the_champion_and_writes_one_line_per_configuration(
         assert champion["git_sha"] == "e" * 40
         assert len(str(champion["definition_hash"])) == 64
     assert "wrote 4 forecast line(s)" in out
-    assert "PSEUDO-CHAMPION" in out and "winner of the latest ledger run" in out
+    assert "PSEUDO-CHAMPION" in out and "winner of the latest dev-window ledger run" in out
     assert "NOT the registered champion" in out
     assert out.count("kind=pseudo") == 4, "each configuration's champion is printed as a pseudo one"
     assert "as_of 2023-06-30" in out
