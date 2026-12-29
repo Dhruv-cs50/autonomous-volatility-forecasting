@@ -135,6 +135,9 @@ class TrialLine:
     origins: int
     dropped: int
     refused: int
+    # Optional, so a line or fixture written without it still reads; a caller that filters on the
+    # dev window treats ``None`` as not shown to be inside it.
+    last_origin: str | None = None
 
     @property
     def run(self) -> _Run:
@@ -184,6 +187,7 @@ def _read_trials(root: Path) -> tuple[list[TrialLine], int, int]:
                 origins=row["origins"],
                 dropped=row.get("dropped", 0),
                 refused=row.get("refused", 0),
+                last_origin=row.get("last_origin"),
             )
         )
     return trials, legacy, skipped
